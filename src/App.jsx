@@ -2,67 +2,55 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-07 (Week 1 Day 4, part 1)
- * Purpose: Family Checklist. One list: add, tick, delete.
- *          NEW: saves to the device (survives refresh),
- *               comma-separated input adds several items,
- *               "Clear ticked" removes all checked items.
+ * Updated: 2026-12-07 (Week 1 Day 4, part 2a: edit an item)
+ * Purpose: Family Checklist. One list: add, tick, edit, delete.
+ *          Saves to the device; comma input adds several items;
+ *          "Clear ticked" removes all checked items.
  */
 
-// useEffect runs code AFTER the screen updates; we use it to save the list.
 import { useState, useEffect } from 'react'
 import './App.css'
 
-// The name our list is saved under in the browser's storage.
-// Like a file name; changing it would start a fresh, empty list.
+// Name our list is saved under in the browser's storage.
 const STORAGE_KEY = 'family-checklist.items'
 
-// Read the saved list when the app opens.
-// try/catch: if the saved data is missing or damaged, start with an empty list
-// instead of crashing the app.
+// Read the saved list when the app opens; empty list if nothing saved or data is damaged.
 function loadItems() {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY)  // text, or null if nothing saved
-    return saved ? JSON.parse(saved) : []            // turn text back into a list
+    const saved = localStorage.getItem(STORAGE_KEY)
+    return saved ? JSON.parse(saved) : []
   } catch {
     return []
   }
 }
 
 function App() {
-  // Passing loadItems (no parentheses) tells React to call it ONCE, at startup,
-  // to get the starting list. Before, the list always started empty.
-  const [items, setItems] = useState(loadItems)
+  const [items, setItems] = useState(loadItems)   // the list, loaded once at startup
+  const [newText, setNewText] = useState('')      // text in the "add" box
 
-  const [newText, setNewText] = useState('')
+  // NEW: which item is being edited right now (its id), or null if none.
+  const [editingId, setEditingId] = useState(null)
+  // NEW: the text in the edit box while editing.
+  const [editText, setEditText] = useState('')
 
-  // Save every time items changes.
-  // [items] at the end = "run this whenever items changes".
+  // Save to the device whenever the list changes.
   useEffect(() => {
-    // localStorage only stores text, so turn the list into text (JSON) first.
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
   }, [items])
 
+  // Add one or more items (comma-separated).
   function handleAdd(event) {
     event.preventDefault()
-
-    // NEW: split on commas, so "milk, eggs, beans" becomes three items.
-    // trim() removes spaces; filter() drops empty pieces like "milk,,eggs".
     const parts = newText
       .split(',')
       .map((part) => part.trim())
       .filter((part) => part !== '')
-
-    if (parts.length === 0) return   // nothing real was typed
-
-    // One new item per piece.
+    if (parts.length === 0) return
     const newItems = parts.map((text) => ({
       id: crypto.randomUUID(),
       text: text,
       done: false,
     }))
-
-    // Old items, then all the new ones. The ... "spreads" each list into the new one.
     setItems([...items, ...newItems])
     setNewText('')
   }
@@ -79,9 +67,29 @@ function App() {
     setItems(items.filter((item) => item.id !== id))
   }
 
-  // NEW: remove every ticked item in one go.
   function clearTicked() {
     setItems(items.filter((item) => !item.done))
+  }
+
+  // NEW: start editing. Remember which item, and copy its text into the edit box.
+  function startEdit(item) {
+    setEditingId(item.id)
+    setEditText(item.text)
+  }
+
+  // NEW: finish editing (Enter key, or tapping elsewhere).
+  function saveEdit() {
+    const text = editText.trim()
+    // Only save if there's real text; an empty edit keeps the old text.
+    if (text !== '') {
+      setItems(
+        items.map((item) =>
+          item.id === editingId ? { ...item, text: text } : item
+        )
+      )
+    }
+    // Leave edit mode either way.
+    setEditingId(null)
   }
 
   const remaining = items.filter((item) => !item.done).length
@@ -111,14 +119,38 @@ function App() {
       <ul className="items">
         {items.map((item) => (
           <li key={item.id} className={item.done ? 'item done' : 'item'}>
-            <label>
+            {/* The checkbox now stands on its own; tap it to tick. */}
+            <input
+              type="checkbox"
+              checked={item.done}
+              onChange={() => toggleItem(item.id)}
+              aria-label={`Tick ${item.text}`}
+            />
+
+            {/* NEW: if this item is being edited, show a text box; otherwise show the text. */}
+            {editingId === item.id ? (
               <input
-                type="checkbox"
-                checked={item.done}
-                onChange={() => toggleItem(item.id)}
+                className="edit-input"
+                type="text"
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                onBlur={saveEdit}                     // tapping elsewhere saves
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') saveEdit()   // Enter saves
+                }}
+                autoFocus                             // cursor goes straight into the box
+                aria-label="Edit item"
               />
-              <span>{item.text}</span>
-            </label>
+            ) : (
+              <span
+                className="item-text"
+                onClick={() => startEdit(item)}       // tap the text to edit
+                title="Tap to edit"
+              >
+                {item.text}
+              </span>
+            )}
+
             <button
               className="delete"
               onClick={() => deleteItem(item.id)}
@@ -130,7 +162,6 @@ function App() {
         ))}
       </ul>
 
-      {/* NEW: only show the button when at least one item is ticked. */}
       {tickedCount > 0 && (
         <button className="clear-ticked" onClick={clearTicked}>
           Clear {tickedCount} ticked
