@@ -2,7 +2,7 @@
  * File:    src/App.css
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-07 (Day 4 part 2a: row layout for editing)
+ * Updated: 2026-12-07 (Day 4 part 2b: list tabs, list actions)
  * Purpose: Styles for the checklist screen.
  *          Mobile-first: sized for a phone, centered on a laptop.
  *          Colors use transparency so they work in light AND dark mode.
@@ -20,6 +20,40 @@
   margin: 0 0 4px;
 }
 
+/* NEW: row of list tabs; scrolls sideways if there are many lists. */
+.list-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 12px 0 16px;
+  padding-bottom: 4px;
+}
+
+/* NEW: one tab (pill shape). */
+.tab {
+  padding: 8px 14px;
+  font-size: 0.95rem;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 999px;        /* fully rounded ends */
+  background: transparent;
+  color: inherit;
+  white-space: nowrap;         /* keep "Weekend chores" on one line */
+  cursor: pointer;
+}
+
+/* NEW: the list you're on. */
+.tab.active {
+  background: #646cff;
+  border-color: #646cff;
+  color: white;
+}
+
+/* NEW: "+ List" tab, dashed so it reads as an action, not a list. */
+.add-tab {
+  border-style: dashed;
+  opacity: 0.8;
+}
+
 .summary {
   margin: 0 0 20px;
   opacity: 0.7;
@@ -33,6 +67,7 @@
 
 .add-form input {
   flex: 1;
+  min-width: 0;                /* lets the box shrink when there are 2 buttons */
   padding: 12px;
   font-size: 1rem;
   border: 1px solid rgba(128, 128, 128, 0.5);
@@ -51,13 +86,19 @@
   cursor: pointer;
 }
 
+/* NEW: Cancel button in the "new list" form: outlined, not purple. */
+.add-form button.cancel {
+  background: transparent;
+  color: inherit;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+}
+
 .items {
   list-style: none;
   padding: 0;
   margin: 0;
 }
 
-/* One row: checkbox | text (or edit box) | delete. */
 .item {
   display: flex;
   align-items: center;
@@ -69,23 +110,21 @@
 .item input[type='checkbox'] {
   width: 20px;
   height: 20px;
-  flex-shrink: 0;              /* never squash the checkbox */
+  flex-shrink: 0;
   cursor: pointer;
 }
 
-/* The item text: takes the middle space; tap to edit. */
 .item-text {
   flex: 1;
   cursor: text;
   word-break: break-word;
 }
 
-/* NEW: the edit box, same size as the text it replaces. */
 .edit-input {
   flex: 1;
   padding: 6px 8px;
-  font-size: 1rem;             /* 16px+ stops iPhone zoom */
-  border: 1px solid #646cff;   /* purple border shows you're editing */
+  font-size: 1rem;
+  border: 1px solid #646cff;
   border-radius: 6px;
   background: transparent;
   color: inherit;
@@ -110,8 +149,16 @@
   opacity: 1;
 }
 
-.clear-ticked {
+/* NEW: row of buttons under the list. */
+.list-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-top: 16px;
+}
+
+.clear-ticked,
+.delete-list {
   padding: 10px 14px;
   font-size: 0.95rem;
   background: transparent;
@@ -119,4 +166,10 @@
   border: 1px solid rgba(128, 128, 128, 0.5);
   border-radius: 8px;
   cursor: pointer;
+}
+
+/* NEW: Delete list in red, so it reads as destructive. */
+.delete-list {
+  color: #e5484d;
+  border-color: rgba(229, 72, 77, 0.5);
 }

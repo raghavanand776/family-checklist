@@ -2,43 +2,82 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-07 (Week 1 Day 4, part 2a: edit an item)
- * Purpose: Family Checklist. One list: add, tick, edit, delete.
- *          Saves to the device; comma input adds several items;
- *          "Clear ticked" removes all checked items.
+ * Updated: 2026-12-07 (Week 1 Day 4, part 2b: multiple lists)
+ * Purpose: Family Checklist. Several lists (Groceries, Packing...).
+ *          Each list: add, tick, edit, delete items; clear ticked.
+ *          Saves to the device. Moves old single-list data into "Groceries".
  */
 
 import { useState, useEffect } from 'react'
 import './App.css'
 
-// Name our list is saved under in the browser's storage.
-const STORAGE_KEY = 'family-checklist.items'
+// NEW storage name for the new data shape (many lists).
+const STORAGE_KEY = 'family-checklist.lists'
+// The OLD storage name from part 1 (one list of items). Only used for migration.
+const OLD_KEY = 'family-checklist.items'
 
-// Read the saved list when the app opens; empty list if nothing saved or data is damaged.
-function loadItems() {
+// Helper: build a new, empty (or pre-filled) list.
+function makeList(name, items = []) {
+  return { id: crypto.randomUUID(), name: name, items: items }
+}
+
+// Load all lists when the app opens.
+function loadLists() {
   try {
+    // 1) Normal case: lists saved in the new shape.
     const saved = localStorage.getItem(STORAGE_KEY)
-    return saved ? JSON.parse(saved) : []
+    if (saved) {
+      const lists = JSON.parse(saved)
+      if (Array.isArray(lists) && lists.length > 0) return lists
+    }
+    // 2) MIGRATION: no new data yet, but old single-list items exist.
+    //    Move them into a "Groceries" list so nothing is lost.
+    const oldSaved = localStorage.getItem(OLD_KEY)
+    const oldItems = oldSaved ? JSON.parse(oldSaved) : []
+    return [makeList('Groceries', oldItems)]
   } catch {
-    return []
+    // 3) Data missing or damaged: start fresh with one empty list.
+    return [makeList('Groceries')]
   }
 }
 
 function App() {
-  const [items, setItems] = useState(loadItems)   // the list, loaded once at startup
-  const [newText, setNewText] = useState('')      // text in the "add" box
+  // All lists, loaded once at startup.
+  const [lists, setLists] = useState(loadLists)
+  // Which list is showing (its id). null = "just show the first one".
+  const [activeId, setActiveId] = useState(null)
 
-  // NEW: which item is being edited right now (its id), or null if none.
-  const [editingId, setEditingId] = useState(null)
-  // NEW: the text in the edit box while editing.
-  const [editText, setEditText] = useState('')
+  const [newText, setNewText] = useState('')       // "add item" box
+  const [editingId, setEditingId] = useState(null) // item being edited
+  const [editText, setEditText] = useState('')     // text in the edit box
 
-  // Save to the device whenever the list changes.
+  // NEW: the "create a list" form.
+  const [showNewList, setShowNewList] = useState(false)
+  const [newListName, setNewListName] = useState('')
+
+  // The list on screen. If activeId doesn't match anything, fall back to the first list.
+  const activeList = lists.find((list) => list.id === activeId) ?? lists[0]
+  // The items of the list on screen. Everything below works on these.
+  const items = activeList.items
+
+  // Save all lists whenever they change; remove the old single-list data once migrated.
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-  }, [items])
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(lists))
+    localStorage.removeItem(OLD_KEY)
+  }, [lists])
 
-  // Add one or more items (comma-separated).
+  // NEW: replace the items of the list on screen, leave the other lists alone.
+  // All the item functions below call this instead of the old setItems.
+  function updateItems(newItems) {
+    setLists(
+      lists.map((list) =>
+        list.id === activeList.id ? { ...list, items: newItems } : list
+      )
+    )
+  }
+
+  // ---------- Items (same as before, now using updateItems) ----------
+
   function handleAdd(event) {
     event.preventDefault()
     const parts = newText
@@ -51,12 +90,12 @@ function App() {
       text: text,
       done: false,
     }))
-    setItems([...items, ...newItems])
+    updateItems([...items, ...newItems])
     setNewText('')
   }
 
   function toggleItem(id) {
-    setItems(
+    updateItems(
       items.map((item) =>
         item.id === id ? { ...item, done: !item.done } : item
       )
@@ -64,32 +103,58 @@ function App() {
   }
 
   function deleteItem(id) {
-    setItems(items.filter((item) => item.id !== id))
+    updateItems(items.filter((item) => item.id !== id))
   }
 
   function clearTicked() {
-    setItems(items.filter((item) => !item.done))
+    updateItems(items.filter((item) => !item.done))
   }
 
-  // NEW: start editing. Remember which item, and copy its text into the edit box.
   function startEdit(item) {
     setEditingId(item.id)
     setEditText(item.text)
   }
 
-  // NEW: finish editing (Enter key, or tapping elsewhere).
   function saveEdit() {
     const text = editText.trim()
-    // Only save if there's real text; an empty edit keeps the old text.
     if (text !== '') {
-      setItems(
+      updateItems(
         items.map((item) =>
           item.id === editingId ? { ...item, text: text } : item
         )
       )
     }
-    // Leave edit mode either way.
     setEditingId(null)
+  }
+
+  // ---------- Lists (all NEW) ----------
+
+  // Switch to another list; stop any edit in progress.
+  function switchList(id) {
+    setActiveId(id)
+    setEditingId(null)
+  }
+
+  // Create a list from the "new list" form and switch to it.
+  function handleAddList(event) {
+    event.preventDefault()
+    const name = newListName.trim()
+    if (name === '') return
+    const list = makeList(name)
+    setLists([...lists, list])
+    setActiveId(list.id)
+    setNewListName('')
+    setShowNewList(false)
+  }
+
+  // Delete the list on screen, after asking. Always keep at least one list.
+  function deleteActiveList() {
+    if (lists.length === 1) return
+    const ok = window.confirm(`Delete "${activeList.name}" and all its items?`)
+    if (!ok) return
+    const rest = lists.filter((list) => list.id !== activeList.id)
+    setLists(rest)
+    setActiveId(rest[0].id)
   }
 
   const remaining = items.filter((item) => !item.done).length
@@ -99,10 +164,51 @@ function App() {
     <main className="app">
       <h1>Family Checklist</h1>
 
+      {/* NEW: list tabs. The active one is highlighted. */}
+      <nav className="list-tabs" aria-label="Lists">
+        {lists.map((list) => (
+          <button
+            key={list.id}
+            className={list.id === activeList.id ? 'tab active' : 'tab'}
+            onClick={() => switchList(list.id)}
+          >
+            {list.name}
+          </button>
+        ))}
+        <button className="tab add-tab" onClick={() => setShowNewList(true)}>
+          + List
+        </button>
+      </nav>
+
+      {/* NEW: "create a list" form, shown only after tapping + List. */}
+      {showNewList && (
+        <form className="add-form" onSubmit={handleAddList}>
+          <input
+            type="text"
+            value={newListName}
+            onChange={(e) => setNewListName(e.target.value)}
+            placeholder="New list name, e.g. Packing"
+            aria-label="New list name"
+            autoFocus
+          />
+          <button type="submit">Create</button>
+          <button
+            type="button"
+            className="cancel"
+            onClick={() => {
+              setShowNewList(false)
+              setNewListName('')
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+
       <p className="summary">
         {items.length === 0
-          ? 'Nothing on the list yet.'
-          : `${remaining} of ${items.length} left`}
+          ? `${activeList.name} is empty.`
+          : `${activeList.name}: ${remaining} of ${items.length} left`}
       </p>
 
       <form className="add-form" onSubmit={handleAdd}>
@@ -119,38 +225,34 @@ function App() {
       <ul className="items">
         {items.map((item) => (
           <li key={item.id} className={item.done ? 'item done' : 'item'}>
-            {/* The checkbox now stands on its own; tap it to tick. */}
             <input
               type="checkbox"
               checked={item.done}
               onChange={() => toggleItem(item.id)}
               aria-label={`Tick ${item.text}`}
             />
-
-            {/* NEW: if this item is being edited, show a text box; otherwise show the text. */}
             {editingId === item.id ? (
               <input
                 className="edit-input"
                 type="text"
                 value={editText}
                 onChange={(e) => setEditText(e.target.value)}
-                onBlur={saveEdit}                     // tapping elsewhere saves
+                onBlur={saveEdit}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') saveEdit()   // Enter saves
+                  if (e.key === 'Enter') saveEdit()
                 }}
-                autoFocus                             // cursor goes straight into the box
+                autoFocus
                 aria-label="Edit item"
               />
             ) : (
               <span
                 className="item-text"
-                onClick={() => startEdit(item)}       // tap the text to edit
+                onClick={() => startEdit(item)}
                 title="Tap to edit"
               >
                 {item.text}
               </span>
             )}
-
             <button
               className="delete"
               onClick={() => deleteItem(item.id)}
@@ -162,11 +264,19 @@ function App() {
         ))}
       </ul>
 
-      {tickedCount > 0 && (
-        <button className="clear-ticked" onClick={clearTicked}>
-          Clear {tickedCount} ticked
-        </button>
-      )}
+      {/* Buttons under the list: Clear ticked (if any) and Delete list (if more than one list). */}
+      <div className="list-actions">
+        {tickedCount > 0 && (
+          <button className="clear-ticked" onClick={clearTicked}>
+            Clear {tickedCount} ticked
+          </button>
+        )}
+        {lists.length > 1 && (
+          <button className="delete-list" onClick={deleteActiveList}>
+            Delete list
+          </button>
+        )}
+      </div>
     </main>
   )
 }
