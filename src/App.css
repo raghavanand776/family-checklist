@@ -2,6 +2,7 @@
  * File:    src/App.css
  * Author:  Raghav Anand
  * Created: 2026-12-07
+ * Updated: 2026-12-07 (Day 4: added .clear-ticked)
  * Purpose: Styles for the checklist screen.
  *          Mobile-first: sized for a phone, centered on a laptop.
  *          Colors use transparency so they work in light AND dark mode.
@@ -9,80 +10,75 @@
 
 /* The whole screen: a narrow, centered column like a phone app. */
 .app {
-  max-width: 480px;          /* phone-width column, even on a big monitor */
-  margin: 0 auto;            /* center it horizontally */
-  padding: 24px 16px;        /* breathing room around the edges */
-  text-align: left;          /* lists read better left-aligned */
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 24px 16px;
+  text-align: left;
 }
 
-/* Title. */
 .app h1 {
   font-size: 1.8rem;
   margin: 0 0 4px;
 }
 
-/* "2 of 3 left" line: smaller and quieter than the title. */
+/* "2 of 3 left" line. */
 .summary {
   margin: 0 0 20px;
   opacity: 0.7;
 }
 
-/* The input box and Add button sit side by side. */
+/* Input box and Add button side by side. */
 .add-form {
-  display: flex;             /* put children in a row */
-  gap: 8px;                  /* space between the box and the button */
+  display: flex;
+  gap: 8px;
   margin-bottom: 16px;
 }
 
-/* The text box takes all remaining width. */
 .add-form input {
-  flex: 1;                   /* grow to fill the row */
+  flex: 1;
   padding: 12px;
   font-size: 1rem;           /* 16px+ stops iPhone from zooming in on tap */
   border: 1px solid rgba(128, 128, 128, 0.5);
   border-radius: 8px;
-  background: transparent;   /* match light or dark background */
-  color: inherit;            /* match light or dark text color */
+  background: transparent;
+  color: inherit;
 }
 
-/* The Add button: big enough for a thumb. */
 .add-form button {
   padding: 12px 18px;
   font-size: 1rem;
   border: none;
   border-radius: 8px;
-  background: #646cff;       /* Vite purple accent */
+  background: #646cff;
   color: white;
   cursor: pointer;
 }
 
-/* The list: remove default bullets and indentation. */
+/* The list: no bullets, no indent. */
 .items {
   list-style: none;
   padding: 0;
   margin: 0;
 }
 
-/* One row: checkbox + text on the left, delete button on the right. */
+/* One row: checkbox + text on the left, delete on the right. */
 .item {
   display: flex;
   align-items: center;
-  justify-content: space-between;  /* push delete to the far right */
+  justify-content: space-between;
   padding: 12px 4px;
   border-bottom: 1px solid rgba(128, 128, 128, 0.25);
 }
 
-/* Checkbox and text together; the whole label is tappable. */
 .item label {
   display: flex;
   align-items: center;
   gap: 12px;
   flex: 1;
   cursor: pointer;
-  word-break: break-word;    /* long items wrap instead of overflowing */
+  word-break: break-word;
 }
 
-/* Bigger checkbox for fingers. */
 .item input[type='checkbox'] {
   width: 20px;
   height: 20px;
@@ -94,7 +90,7 @@
   opacity: 0.5;
 }
 
-/* The ✕ delete button: quiet until hovered. */
+/* The ✕ delete button. */
 .delete {
   background: none;
   border: none;
@@ -107,4 +103,16 @@
 
 .delete:hover {
   opacity: 1;
+}
+
+/* Day 4: "Clear ticked" button under the list. */
+.clear-ticked {
+  margin-top: 16px;
+  padding: 10px 14px;
+  font-size: 0.95rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 8px;
+  cursor: pointer;
 }

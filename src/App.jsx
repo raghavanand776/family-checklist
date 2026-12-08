@@ -2,92 +2,114 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Purpose: Family Checklist, Week 1 Day 3.
- *          One list: add items, tick/untick them, delete them.
- *          Items live in memory only (a refresh clears them).
- *          Saving to the phone comes on Day 4.
+ * Updated: 2026-12-07 (Week 1 Day 4, part 1)
+ * Purpose: Family Checklist. One list: add, tick, delete.
+ *          NEW: saves to the device (survives refresh),
+ *               comma-separated input adds several items,
+ *               "Clear ticked" removes all checked items.
  */
 
-// useState lets a component remember values between screen redraws.
-import { useState } from 'react'
-// Styles for this screen (we replace this file in Step 3).
+// useEffect runs code AFTER the screen updates; we use it to save the list.
+import { useState, useEffect } from 'react'
 import './App.css'
 
-function App() {
-  // items = the list itself. Each item looks like { id, text, done }.
-  // setItems = the ONLY way to change the list; React redraws after each change.
-  const [items, setItems] = useState([])
+// The name our list is saved under in the browser's storage.
+// Like a file name; changing it would start a fresh, empty list.
+const STORAGE_KEY = 'family-checklist.items'
 
-  // newText = whatever is typed in the input box right now.
+// Read the saved list when the app opens.
+// try/catch: if the saved data is missing or damaged, start with an empty list
+// instead of crashing the app.
+function loadItems() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)  // text, or null if nothing saved
+    return saved ? JSON.parse(saved) : []            // turn text back into a list
+  } catch {
+    return []
+  }
+}
+
+function App() {
+  // Passing loadItems (no parentheses) tells React to call it ONCE, at startup,
+  // to get the starting list. Before, the list always started empty.
+  const [items, setItems] = useState(loadItems)
+
   const [newText, setNewText] = useState('')
 
-  // Runs when the form is submitted (Add button or Enter key).
+  // Save every time items changes.
+  // [items] at the end = "run this whenever items changes".
+  useEffect(() => {
+    // localStorage only stores text, so turn the list into text (JSON) first.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+  }, [items])
+
   function handleAdd(event) {
-    // Stop the browser's default form behavior, which reloads the page.
     event.preventDefault()
 
-    // Trim spaces from both ends; ignore empty input.
-    const text = newText.trim()
-    if (text === '') return
+    // NEW: split on commas, so "milk, eggs, beans" becomes three items.
+    // trim() removes spaces; filter() drops empty pieces like "milk,,eggs".
+    const parts = newText
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== '')
 
-    // Build the new item. crypto.randomUUID() makes a unique id
-    // so React can tell items apart, even two that both say "milk".
-    const newItem = { id: crypto.randomUUID(), text: text, done: false }
+    if (parts.length === 0) return   // nothing real was typed
 
-    // Make a NEW array: all old items plus the new one at the end.
-    // React only notices a change when it gets a new array, not an edited one.
-    setItems([...items, newItem])
+    // One new item per piece.
+    const newItems = parts.map((text) => ({
+      id: crypto.randomUUID(),
+      text: text,
+      done: false,
+    }))
 
-    // Clear the box, ready for the next item.
+    // Old items, then all the new ones. The ... "spreads" each list into the new one.
+    setItems([...items, ...newItems])
     setNewText('')
   }
 
-  // Flip one item between ticked and not ticked.
   function toggleItem(id) {
     setItems(
       items.map((item) =>
-        // For the matching item, copy it with done flipped; leave others as they are.
         item.id === id ? { ...item, done: !item.done } : item
       )
     )
   }
 
-  // Remove one item: keep every item EXCEPT the one with this id.
   function deleteItem(id) {
     setItems(items.filter((item) => item.id !== id))
   }
 
-  // How many items are still not ticked (shown under the title).
-  const remaining = items.filter((item) => !item.done).length
+  // NEW: remove every ticked item in one go.
+  function clearTicked() {
+    setItems(items.filter((item) => !item.done))
+  }
 
-  // Everything below is what appears on screen (JSX = HTML-like syntax inside JavaScript).
+  const remaining = items.filter((item) => !item.done).length
+  const tickedCount = items.length - remaining
+
   return (
     <main className="app">
       <h1>Family Checklist</h1>
 
-      {/* Summary line: a friendly message when empty, otherwise "X of Y left". */}
       <p className="summary">
         {items.length === 0
           ? 'Nothing on the list yet.'
           : `${remaining} of ${items.length} left`}
       </p>
 
-      {/* The add form. onSubmit fires on the Add button AND on the Enter key. */}
       <form className="add-form" onSubmit={handleAdd}>
         <input
           type="text"
           value={newText}
           onChange={(e) => setNewText(e.target.value)}
-          placeholder="Add anything: milk, passport, call plumber"
+          placeholder="Add anything, or several: milk, eggs, beans"
           aria-label="New item"
         />
         <button type="submit">Add</button>
       </form>
 
-      {/* The list. items.map turns each item into one row on screen. */}
       <ul className="items">
         {items.map((item) => (
-          // key tells React which row is which when the list changes.
           <li key={item.id} className={item.done ? 'item done' : 'item'}>
             <label>
               <input
@@ -107,9 +129,15 @@ function App() {
           </li>
         ))}
       </ul>
+
+      {/* NEW: only show the button when at least one item is ticked. */}
+      {tickedCount > 0 && (
+        <button className="clear-ticked" onClick={clearTicked}>
+          Clear {tickedCount} ticked
+        </button>
+      )}
     </main>
   )
 }
 
-// Lets main.jsx import this component and put it on the page.
 export default App
