@@ -1,122 +1,115 @@
+/*
+ * File:    src/App.jsx
+ * Author:  Raghav Anand
+ * Created: 2026-12-07
+ * Purpose: Family Checklist, Week 1 Day 3.
+ *          One list: add items, tick/untick them, delete them.
+ *          Items live in memory only (a refresh clears them).
+ *          Saving to the phone comes on Day 4.
+ */
+
+// useState lets a component remember values between screen redraws.
 import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+// Styles for this screen (we replace this file in Step 3).
 import './App.css'
 
 function App() {
-  const [count, setCount] = useState(0)
+  // items = the list itself. Each item looks like { id, text, done }.
+  // setItems = the ONLY way to change the list; React redraws after each change.
+  const [items, setItems] = useState([])
 
+  // newText = whatever is typed in the input box right now.
+  const [newText, setNewText] = useState('')
+
+  // Runs when the form is submitted (Add button or Enter key).
+  function handleAdd(event) {
+    // Stop the browser's default form behavior, which reloads the page.
+    event.preventDefault()
+
+    // Trim spaces from both ends; ignore empty input.
+    const text = newText.trim()
+    if (text === '') return
+
+    // Build the new item. crypto.randomUUID() makes a unique id
+    // so React can tell items apart, even two that both say "milk".
+    const newItem = { id: crypto.randomUUID(), text: text, done: false }
+
+    // Make a NEW array: all old items plus the new one at the end.
+    // React only notices a change when it gets a new array, not an edited one.
+    setItems([...items, newItem])
+
+    // Clear the box, ready for the next item.
+    setNewText('')
+  }
+
+  // Flip one item between ticked and not ticked.
+  function toggleItem(id) {
+    setItems(
+      items.map((item) =>
+        // For the matching item, copy it with done flipped; leave others as they are.
+        item.id === id ? { ...item, done: !item.done } : item
+      )
+    )
+  }
+
+  // Remove one item: keep every item EXCEPT the one with this id.
+  function deleteItem(id) {
+    setItems(items.filter((item) => item.id !== id))
+  }
+
+  // How many items are still not ticked (shown under the title).
+  const remaining = items.filter((item) => !item.done).length
+
+  // Everything below is what appears on screen (JSX = HTML-like syntax inside JavaScript).
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <main className="app">
+      <h1>Family Checklist</h1>
 
-      <div className="ticks"></div>
+      {/* Summary line: a friendly message when empty, otherwise "X of Y left". */}
+      <p className="summary">
+        {items.length === 0
+          ? 'Nothing on the list yet.'
+          : `${remaining} of ${items.length} left`}
+      </p>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      {/* The add form. onSubmit fires on the Add button AND on the Enter key. */}
+      <form className="add-form" onSubmit={handleAdd}>
+        <input
+          type="text"
+          value={newText}
+          onChange={(e) => setNewText(e.target.value)}
+          placeholder="Add anything: milk, passport, call plumber"
+          aria-label="New item"
+        />
+        <button type="submit">Add</button>
+      </form>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      {/* The list. items.map turns each item into one row on screen. */}
+      <ul className="items">
+        {items.map((item) => (
+          // key tells React which row is which when the list changes.
+          <li key={item.id} className={item.done ? 'item done' : 'item'}>
+            <label>
+              <input
+                type="checkbox"
+                checked={item.done}
+                onChange={() => toggleItem(item.id)}
+              />
+              <span>{item.text}</span>
+            </label>
+            <button
+              className="delete"
+              onClick={() => deleteItem(item.id)}
+              aria-label={`Delete ${item.text}`}
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </main>
   )
 }
 
+// Lets main.jsx import this component and put it on the page.
 export default App

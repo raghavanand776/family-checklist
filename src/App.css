@@ -1,184 +1,110 @@
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
-  margin-bottom: 24px;
+/*
+ * File:    src/App.css
+ * Author:  Raghav Anand
+ * Created: 2026-12-07
+ * Purpose: Styles for the checklist screen.
+ *          Mobile-first: sized for a phone, centered on a laptop.
+ *          Colors use transparency so they work in light AND dark mode.
+ */
 
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
+/* The whole screen: a narrow, centered column like a phone app. */
+.app {
+  max-width: 480px;          /* phone-width column, even on a big monitor */
+  margin: 0 auto;            /* center it horizontally */
+  padding: 24px 16px;        /* breathing room around the edges */
+  text-align: left;          /* lists read better left-aligned */
 }
 
-.hero {
-  position: relative;
-
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
-  }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
-  }
-
-  .framework,
-  .vite {
-    position: absolute;
-  }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
+/* Title. */
+.app h1 {
+  font-size: 1.8rem;
+  margin: 0 0 4px;
 }
 
-#center {
-  display: flex;
-  flex-direction: column;
-  gap: 25px;
-  place-content: center;
-  place-items: center;
-  flex-grow: 1;
-
-  @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
-  }
+/* "2 of 3 left" line: smaller and quieter than the title. */
+.summary {
+  margin: 0 0 20px;
+  opacity: 0.7;
 }
 
-#next-steps {
-  display: flex;
-  border-top: 1px solid var(--border);
-  text-align: left;
-
-  & > div {
-    flex: 1 1 0;
-    padding: 32px;
-    @media (max-width: 1024px) {
-      padding: 24px 20px;
-    }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
-  }
-
-  @media (max-width: 1024px) {
-    flex-direction: column;
-    text-align: center;
-  }
+/* The input box and Add button sit side by side. */
+.add-form {
+  display: flex;             /* put children in a row */
+  gap: 8px;                  /* space between the box and the button */
+  margin-bottom: 16px;
 }
 
-#docs {
-  border-right: 1px solid var(--border);
-
-  @media (max-width: 1024px) {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
+/* The text box takes all remaining width. */
+.add-form input {
+  flex: 1;                   /* grow to fill the row */
+  padding: 12px;
+  font-size: 1rem;           /* 16px+ stops iPhone from zooming in on tap */
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 8px;
+  background: transparent;   /* match light or dark background */
+  color: inherit;            /* match light or dark text color */
 }
 
-#next-steps ul {
+/* The Add button: big enough for a thumb. */
+.add-form button {
+  padding: 12px 18px;
+  font-size: 1rem;
+  border: none;
+  border-radius: 8px;
+  background: #646cff;       /* Vite purple accent */
+  color: white;
+  cursor: pointer;
+}
+
+/* The list: remove default bullets and indentation. */
+.items {
   list-style: none;
   padding: 0;
+  margin: 0;
+}
+
+/* One row: checkbox + text on the left, delete button on the right. */
+.item {
   display: flex;
-  gap: 8px;
-  margin: 32px 0 0;
-
-  .logo {
-    height: 18px;
-  }
-
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
-
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
-
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
-    }
-
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-  }
+  align-items: center;
+  justify-content: space-between;  /* push delete to the far right */
+  padding: 12px 4px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
 }
 
-#spacer {
-  height: 88px;
-  border-top: 1px solid var(--border);
-  @media (max-width: 1024px) {
-    height: 48px;
-  }
+/* Checkbox and text together; the whole label is tappable. */
+.item label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  cursor: pointer;
+  word-break: break-word;    /* long items wrap instead of overflowing */
 }
 
-.ticks {
-  position: relative;
-  width: 100%;
+/* Bigger checkbox for fingers. */
+.item input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+}
 
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: -4.5px;
-    border: 5px solid transparent;
-  }
+/* Ticked items: crossed out and faded. */
+.item.done span {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
 
-  &::before {
-    left: 0;
-    border-left-color: var(--border);
-  }
-  &::after {
-    right: 0;
-    border-right-color: var(--border);
-  }
+/* The ✕ delete button: quiet until hovered. */
+.delete {
+  background: none;
+  border: none;
+  font-size: 1.1rem;
+  opacity: 0.5;
+  cursor: pointer;
+  color: inherit;
+  padding: 8px;
+}
+
+.delete:hover {
+  opacity: 1;
 }
