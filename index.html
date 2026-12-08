@@ -1,12 +1,32 @@
 <!doctype html>
+<!--
+  File:    index.html
+  Author:  Raghav Anand
+  Created: 2026-12-07 (Vite starter); updated 2026-12-07 for Day 5
+  Purpose: The single page that loads the React app.
+           Day 5: app title, theme color and iPhone home-screen icon.
+-->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+
+    <!-- Browser-tab icon (our purple checkmark). -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- NEW: iPhone home-screen icon. iOS reads this instead of the manifest icons. -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- NEW: color of the phone's status bar / browser bar. -->
+    <meta name="theme-color" content="#646cff" />
+
+    <!-- Fit the page to the phone's screen width. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>family-checklist</title>
+
+    <!-- NEW: tab title, and default name when added to the home screen. -->
+    <title>Family Checklist</title>
   </head>
   <body>
+    <!-- React draws the whole app inside this div. -->
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
