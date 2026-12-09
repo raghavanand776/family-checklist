@@ -1,7 +1,8 @@
 <!--
   File:    README.md
   Author:  Raghav Anand
-  Created: 2026-12-07 | Updated: 2026-12-08 (Week 1 complete)
+  Created: 2026-12-07 | Updated: 2026-12-08 (Week 1 complete) 
+  Last updated: Dec 9, 2026
   Purpose: Project overview for GitHub.
 -->
 
