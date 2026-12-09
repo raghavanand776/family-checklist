@@ -2,72 +2,68 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-07 (Week 1 Day 4, part 2b: multiple lists)
+ * Updated: 2026-12-09 (Week 2 prep: rename a list)
  * Purpose: Family Checklist. Several lists (Groceries, Packing...).
  *          Each list: add, tick, edit, delete items; clear ticked.
+ *          Lists: create, switch, rename, delete.
  *          Saves to the device. Moves old single-list data into "Groceries".
  */
 
 import { useState, useEffect } from 'react'
 import './App.css'
 
-// NEW storage name for the new data shape (many lists).
+// Storage name for the current data shape (many lists).
 const STORAGE_KEY = 'family-checklist.lists'
-// The OLD storage name from part 1 (one list of items). Only used for migration.
+// Old storage name from the single-list version; only used for migration.
 const OLD_KEY = 'family-checklist.items'
 
-// Helper: build a new, empty (or pre-filled) list.
+// Helper: build a new list.
 function makeList(name, items = []) {
   return { id: crypto.randomUUID(), name: name, items: items }
 }
 
-// Load all lists when the app opens.
+// Load all lists when the app opens (new data → migrate old data → fresh start).
 function loadLists() {
   try {
-    // 1) Normal case: lists saved in the new shape.
     const saved = localStorage.getItem(STORAGE_KEY)
     if (saved) {
       const lists = JSON.parse(saved)
       if (Array.isArray(lists) && lists.length > 0) return lists
     }
-    // 2) MIGRATION: no new data yet, but old single-list items exist.
-    //    Move them into a "Groceries" list so nothing is lost.
     const oldSaved = localStorage.getItem(OLD_KEY)
     const oldItems = oldSaved ? JSON.parse(oldSaved) : []
     return [makeList('Groceries', oldItems)]
   } catch {
-    // 3) Data missing or damaged: start fresh with one empty list.
     return [makeList('Groceries')]
   }
 }
 
 function App() {
-  // All lists, loaded once at startup.
-  const [lists, setLists] = useState(loadLists)
-  // Which list is showing (its id). null = "just show the first one".
-  const [activeId, setActiveId] = useState(null)
+  const [lists, setLists] = useState(loadLists)     // all lists
+  const [activeId, setActiveId] = useState(null)    // list on screen (null = first)
 
-  const [newText, setNewText] = useState('')       // "add item" box
-  const [editingId, setEditingId] = useState(null) // item being edited
-  const [editText, setEditText] = useState('')     // text in the edit box
+  const [newText, setNewText] = useState('')        // "add item" box
+  const [editingId, setEditingId] = useState(null)  // item being edited
+  const [editText, setEditText] = useState('')      // text in the item edit box
 
-  // NEW: the "create a list" form.
-  const [showNewList, setShowNewList] = useState(false)
-  const [newListName, setNewListName] = useState('')
+  const [showNewList, setShowNewList] = useState(false)  // "create list" form open?
+  const [newListName, setNewListName] = useState('')     // text in that form
 
-  // The list on screen. If activeId doesn't match anything, fall back to the first list.
+  // NEW: is the active list's name being edited, and the text in that box.
+  const [renamingList, setRenamingList] = useState(false)
+  const [renameText, setRenameText] = useState('')
+
+  // The list on screen, and its items.
   const activeList = lists.find((list) => list.id === activeId) ?? lists[0]
-  // The items of the list on screen. Everything below works on these.
   const items = activeList.items
 
-  // Save all lists whenever they change; remove the old single-list data once migrated.
+  // Save whenever lists change; remove old single-list data once migrated.
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(lists))
     localStorage.removeItem(OLD_KEY)
   }, [lists])
 
-  // NEW: replace the items of the list on screen, leave the other lists alone.
-  // All the item functions below call this instead of the old setItems.
+  // Replace the items of the list on screen; leave other lists alone.
   function updateItems(newItems) {
     setLists(
       lists.map((list) =>
@@ -76,7 +72,7 @@ function App() {
     )
   }
 
-  // ---------- Items (same as before, now using updateItems) ----------
+  // ---------- Items ----------
 
   function handleAdd(event) {
     event.preventDefault()
@@ -127,15 +123,15 @@ function App() {
     setEditingId(null)
   }
 
-  // ---------- Lists (all NEW) ----------
+  // ---------- Lists ----------
 
-  // Switch to another list; stop any edit in progress.
+  // Switch lists; stop any item edit or rename in progress.
   function switchList(id) {
     setActiveId(id)
     setEditingId(null)
+    setRenamingList(false)
   }
 
-  // Create a list from the "new list" form and switch to it.
   function handleAddList(event) {
     event.preventDefault()
     const name = newListName.trim()
@@ -147,7 +143,6 @@ function App() {
     setShowNewList(false)
   }
 
-  // Delete the list on screen, after asking. Always keep at least one list.
   function deleteActiveList() {
     if (lists.length === 1) return
     const ok = window.confirm(`Delete "${activeList.name}" and all its items?`)
@@ -155,6 +150,26 @@ function App() {
     const rest = lists.filter((list) => list.id !== activeList.id)
     setLists(rest)
     setActiveId(rest[0].id)
+    setRenamingList(false)
+  }
+
+  // NEW: open the rename box with the current name filled in.
+  function startRenameList() {
+    setRenameText(activeList.name)
+    setRenamingList(true)
+  }
+
+  // NEW: save the new name (Enter or tapping elsewhere). Empty = keep the old name.
+  function saveRenameList() {
+    const name = renameText.trim()
+    if (name !== '') {
+      setLists(
+        lists.map((list) =>
+          list.id === activeList.id ? { ...list, name: name } : list
+        )
+      )
+    }
+    setRenamingList(false)
   }
 
   const remaining = items.filter((item) => !item.done).length
@@ -164,23 +179,43 @@ function App() {
     <main className="app">
       <h1>Family Checklist</h1>
 
-      {/* NEW: list tabs. The active one is highlighted. */}
+      {/* List tabs. The active tab can be tapped to rename it. */}
       <nav className="list-tabs" aria-label="Lists">
-        {lists.map((list) => (
-          <button
-            key={list.id}
-            className={list.id === activeList.id ? 'tab active' : 'tab'}
-            onClick={() => switchList(list.id)}
-          >
-            {list.name}
-          </button>
-        ))}
+        {lists.map((list) =>
+          // NEW: if this is the active list and we're renaming, show a text box instead of a tab.
+          list.id === activeList.id && renamingList ? (
+            <input
+              key={list.id}
+              className="tab tab-input"
+              type="text"
+              value={renameText}
+              onChange={(e) => setRenameText(e.target.value)}
+              onBlur={saveRenameList}                       // tapping elsewhere saves
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveRenameList()     // Enter saves
+              }}
+              autoFocus
+              aria-label="Rename list"
+            />
+          ) : (
+            <button
+              key={list.id}
+              className={list.id === activeList.id ? 'tab active' : 'tab'}
+              // NEW: tapping the active tab renames it; tapping another tab switches to it.
+              onClick={() =>
+                list.id === activeList.id ? startRenameList() : switchList(list.id)
+              }
+              title={list.id === activeList.id ? 'Tap to rename' : undefined}
+            >
+              {list.name}
+            </button>
+          )
+        )}
         <button className="tab add-tab" onClick={() => setShowNewList(true)}>
           + List
         </button>
       </nav>
 
-      {/* NEW: "create a list" form, shown only after tapping + List. */}
       {showNewList && (
         <form className="add-form" onSubmit={handleAddList}>
           <input
@@ -264,13 +299,16 @@ function App() {
         ))}
       </ul>
 
-      {/* Buttons under the list: Clear ticked (if any) and Delete list (if more than one list). */}
+      {/* Buttons under the list. NEW: Rename list is always available. */}
       <div className="list-actions">
         {tickedCount > 0 && (
           <button className="clear-ticked" onClick={clearTicked}>
             Clear {tickedCount} ticked
           </button>
         )}
+        <button className="rename-list" onClick={startRenameList}>
+          Rename list
+        </button>
         {lists.length > 1 && (
           <button className="delete-list" onClick={deleteActiveList}>
             Delete list

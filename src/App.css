@@ -2,7 +2,7 @@
  * File:    src/App.css
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-07 (Day 4 part 2b: list tabs, list actions)
+ * Updated: 2026-12-09 (rename list: tab input + Rename button)
  * Purpose: Styles for the checklist screen.
  *          Mobile-first: sized for a phone, centered on a laptop.
  *          Colors use transparency so they work in light AND dark mode.
@@ -20,7 +20,7 @@
   margin: 0 0 4px;
 }
 
-/* NEW: row of list tabs; scrolls sideways if there are many lists. */
+/* Row of list tabs; scrolls sideways if there are many lists. */
 .list-tabs {
   display: flex;
   gap: 8px;
@@ -29,26 +29,34 @@
   padding-bottom: 4px;
 }
 
-/* NEW: one tab (pill shape). */
+/* One tab (pill shape). */
 .tab {
   padding: 8px 14px;
   font-size: 0.95rem;
   border: 1px solid rgba(128, 128, 128, 0.5);
-  border-radius: 999px;        /* fully rounded ends */
+  border-radius: 999px;
   background: transparent;
   color: inherit;
-  white-space: nowrap;         /* keep "Weekend chores" on one line */
+  white-space: nowrap;
   cursor: pointer;
 }
 
-/* NEW: the list you're on. */
+/* The list you're on. */
 .tab.active {
   background: #646cff;
   border-color: #646cff;
   color: white;
 }
 
-/* NEW: "+ List" tab, dashed so it reads as an action, not a list. */
+/* NEW: the rename box that replaces the active tab while renaming. */
+.tab-input {
+  min-width: 140px;
+  border: 2px solid #646cff;   /* purple border = editing */
+  font-size: 1rem;             /* 16px+ stops iPhone zoom */
+  cursor: text;
+}
+
+/* "+ List" tab, dashed so it reads as an action. */
 .add-tab {
   border-style: dashed;
   opacity: 0.8;
@@ -67,7 +75,7 @@
 
 .add-form input {
   flex: 1;
-  min-width: 0;                /* lets the box shrink when there are 2 buttons */
+  min-width: 0;
   padding: 12px;
   font-size: 1rem;
   border: 1px solid rgba(128, 128, 128, 0.5);
@@ -86,7 +94,6 @@
   cursor: pointer;
 }
 
-/* NEW: Cancel button in the "new list" form: outlined, not purple. */
 .add-form button.cancel {
   background: transparent;
   color: inherit;
@@ -149,7 +156,7 @@
   opacity: 1;
 }
 
-/* NEW: row of buttons under the list. */
+/* Row of buttons under the list. */
 .list-actions {
   display: flex;
   gap: 8px;
@@ -157,7 +164,9 @@
   margin-top: 16px;
 }
 
+/* NEW: .rename-list shares the quiet outlined style. */
 .clear-ticked,
+.rename-list,
 .delete-list {
   padding: 10px 14px;
   font-size: 0.95rem;
@@ -168,7 +177,7 @@
   cursor: pointer;
 }
 
-/* NEW: Delete list in red, so it reads as destructive. */
+/* Delete list in red, so it reads as destructive. */
 .delete-list {
   color: #e5484d;
   border-color: rgba(229, 72, 77, 0.5);
