@@ -2,6 +2,7 @@
  * File: src/firebase.js
  * Author: Raghav Anand
  * Created: 2026-12-09
+ * Updated: 2026-12-10 (Week 2 Day 3: Firestore offline cache)
  * Purpose: Connects Family Checklist to Firebase.
  *          Sets up Google sign-in (Auth) and the database (Firestore)
  *          once, so any other file can import them.
@@ -14,10 +15,17 @@ import { initializeApp } from 'firebase/app'
 // GoogleAuthProvider: tells Firebase we want "Sign in with Google".
 import { getAuth, GoogleAuthProvider } from 'firebase/auth'
 
-// getFirestore: the database service (we start using it next session).
-import { getFirestore } from 'firebase/firestore'
+// initializeFirestore: starts the database with our own settings.
+// persistentLocalCache: keeps a copy of family data on this device,
+//   so the app works offline and syncs when the connection is back.
+// persistentMultipleTabManager: lets several open tabs share that copy safely.
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore'
 
-// Read the six values from .env.local.
+// Read the six values from .env.local (on Cloudflare: the build variables).
 // Vite swaps each import.meta.env.VITE_... with the real value when it builds the app.
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -28,8 +36,8 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
 
-// Safety check: if .env.local is missing or a value is blank,
-// print a clear message in the browser console instead of a confusing error later.
+// Safety check: if a value is missing, print a clear message
+// in the browser console instead of a confusing error later.
 if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
   console.error('Firebase config missing. Check .env.local (values must start with VITE_).')
 }
@@ -37,10 +45,14 @@ if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
 // Start Firebase with our config. This happens once when the app loads.
 const app = initializeApp(firebaseConfig)
 
-// Export the services so App.jsx can import them:
+// Export the services so other files can import them:
 // auth     → who is signed in, sign in, sign out
 // provider → the "Google" sign-in option
-// db       → the Firestore database
+// db       → the Firestore database, with an offline copy on this device
 export const auth = getAuth(app)
 export const provider = new GoogleAuthProvider()
-export const db = getFirestore(app)
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager(),
+  }),
+})
