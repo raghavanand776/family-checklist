@@ -2,6 +2,7 @@
  * File: src/cloud.js
  * Author: Raghav Anand
  * Created: 2026-12-12
+ * Updated: 2026-12-12 (writes don't wait for the server; first-sign-in check asks the server)
  * Purpose: All Firestore reads and writes for Family Checklist, in one place.
  *          App.jsx calls these functions; it never talks to Firestore directly.
  *
@@ -9,18 +10,21 @@
  *   families/{FAMILY_ID}/lists/{listId}                 → { name, createdAt }
  *   families/{FAMILY_ID}/lists/{listId}/items/{itemId}  → { text, done, createdAt }
  *
- * The security rules (Firebase console) only let family emails read/write
- * anything under /families, so these calls fail for anyone else.
+ * Offline note: Firestore applies every write to the local copy right away
+ * and sends it when the connection is back. The promise a write returns only
+ * finishes once the SERVER confirms it, so App.jsx never waits on it;
+ * it only listens for errors.
  */
 
 // Firestore building blocks:
-//   collection / doc → point at a folder of documents / one document
-//   onSnapshot       → live updates: runs our callback now and on every change
-//   query + orderBy  → read documents in a chosen order
-//   limit            → read at most N documents
-//   getDocs          → read once (no live updates)
-//   addDoc / updateDoc / deleteDoc → create / change / remove one document
-//   writeBatch       → group several writes so they succeed or fail together
+//   collection / doc  → point at a folder of documents / one document
+//   onSnapshot        → live updates: runs our callback now and on every change
+//   query + orderBy   → read documents in a chosen order
+//   limit             → read at most N documents
+//   getDocs           → read once (server if online, else the local copy)
+//   getDocsFromServer → read once from the server only (fails when offline)
+//   setDoc / updateDoc / deleteDoc → create / change / remove one document
+//   writeBatch        → group several writes so they succeed or fail together
 import {
   collection,
   doc,
@@ -29,7 +33,8 @@ import {
   orderBy,
   limit,
   getDocs,
-  addDoc,
+  getDocsFromServer,
+  setDoc,
   updateDoc,
   deleteDoc,
   writeBatch,
@@ -57,7 +62,7 @@ function itemsRef(listId) {
 
 // Watch all lists, oldest first. Calls onChange([{ id, name }, ...])
 // now, and again whenever anyone in the family adds, renames or deletes a list.
-// Returns a function that stops watching (App.jsx calls it on sign-out).
+// Returns a function that stops watching.
 export function watchLists(onChange, onError) {
   const q = query(listsRef(), orderBy('createdAt'))
   return onSnapshot(
@@ -89,16 +94,19 @@ export function watchItems(listId, onChange, onError) {
 
 // ---------- Lists ----------
 
-// Create a list. Returns its new ID so the app can switch to it.
+// Create a list. doc(listsRef()) makes the new ID on the device instantly,
+// so the app can switch to the list right away, even offline.
+// Returns { id, saved }: saved is the promise that finishes when the server confirms.
 // createdAt uses the device clock (Date.now()) so ordering works offline too.
-export async function addList(name) {
-  const ref = await addDoc(listsRef(), { name: name, createdAt: Date.now() })
-  return ref.id
+export function addList(name) {
+  const ref = doc(listsRef())
+  const saved = setDoc(ref, { name: name, createdAt: Date.now() })
+  return { id: ref.id, saved: saved }
 }
 
 // Rename a list.
-export async function renameList(listId, name) {
-  await updateDoc(doc(listsRef(), listId), { name: name })
+export function renameList(listId, name) {
+  return updateDoc(doc(listsRef(), listId), { name: name })
 }
 
 // Delete a list AND its items.
@@ -109,57 +117,59 @@ export async function deleteList(listId) {
   const batch = writeBatch(db)
   items.forEach((itemDoc) => batch.delete(itemDoc.ref))
   batch.delete(doc(listsRef(), listId))
-  await batch.commit()
+  return batch.commit()
 }
 
 // ---------- Items ----------
 
 // Add one or more items at once (the "milk, eggs, beans" case).
 // "+ index" keeps them in the order typed, even within the same millisecond.
-export async function addItems(listId, texts) {
+export function addItems(listId, texts) {
   const batch = writeBatch(db)
   const now = Date.now()
   texts.forEach((text, index) => {
     const newItem = doc(itemsRef(listId)) // a new document with an auto-generated ID
     batch.set(newItem, { text: text, done: false, createdAt: now + index })
   })
-  await batch.commit()
+  return batch.commit()
 }
 
 // Tick or untick an item.
-export async function setItemDone(listId, itemId, done) {
-  await updateDoc(doc(itemsRef(listId), itemId), { done: done })
+export function setItemDone(listId, itemId, done) {
+  return updateDoc(doc(itemsRef(listId), itemId), { done: done })
 }
 
 // Change an item's text.
-export async function renameItem(listId, itemId, text) {
-  await updateDoc(doc(itemsRef(listId), itemId), { text: text })
+export function renameItem(listId, itemId, text) {
+  return updateDoc(doc(itemsRef(listId), itemId), { text: text })
 }
 
 // Delete one item.
-export async function deleteItem(listId, itemId) {
-  await deleteDoc(doc(itemsRef(listId), itemId))
+export function deleteItem(listId, itemId) {
+  return deleteDoc(doc(itemsRef(listId), itemId))
 }
 
 // Delete several items at once ("Clear 2 ticked").
-export async function deleteItems(listId, itemIds) {
+export function deleteItems(listId, itemIds) {
   const batch = writeBatch(db)
   itemIds.forEach((itemId) => batch.delete(doc(itemsRef(listId), itemId)))
-  await batch.commit()
+  return batch.commit()
 }
 
 // ---------- First sign-in ----------
 
-// Does the family already have any lists in the cloud? (Reads at most 1.)
+// Does the family already have any lists? Asks the SERVER, never the local copy,
+// because an empty local copy (new device, offline) would wrongly say "no".
+// Offline this fails, and App.jsx simply tries again next time.
 export async function hasCloudLists() {
-  const snapshot = await getDocs(query(listsRef(), limit(1)))
+  const snapshot = await getDocsFromServer(query(listsRef(), limit(1)))
   return !snapshot.empty
 }
 
 // Copy this device's lists (from localStorage) up to the cloud.
 // Used once, on the first sign-in, when the family has no cloud lists yet.
 // New IDs are created in the cloud; the order of lists and items is kept.
-export async function uploadLocalLists(localLists) {
+export function uploadLocalLists(localLists) {
   const batch = writeBatch(db)
   const now = Date.now()
   localLists.forEach((list, listIndex) => {
@@ -170,5 +180,5 @@ export async function uploadLocalLists(localLists) {
       batch.set(newItem, { text: item.text, done: item.done, createdAt: now + itemIndex })
     })
   })
-  await batch.commit()
+  return batch.commit()
 }

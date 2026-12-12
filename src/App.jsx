@@ -2,29 +2,33 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-09 (Week 2 Day 2: Sign in with Google)
+ * Updated: 2026-12-12 (Week 2 Day 3: sync lists to Firestore)
  * Purpose: Family Checklist. Several lists (Groceries, Packing...).
  *          Each list: add, tick, edit, delete items; clear ticked.
  *          Lists: create, switch, rename, delete.
- *          Saves to the device. Moves old single-list data into "Groceries".
- *          Sign in / sign out with Google (lists still save on the device;
- *          syncing to Firestore comes next).
+ *          Signed out: lists live on this device (localStorage).
+ *          Signed in:  the family's lists live in Firestore and sync live
+ *                      across everyone's phones (works offline too).
+ *          First sign-in on a device: copies device lists up if the family has none.
  */
 
 import { useState, useEffect } from 'react'
-// AUTH: Firebase sign-in functions.
-//   onAuthStateChanged → tells us whenever someone signs in or out
-//   signInWithPopup    → opens the Google account picker in a popup
-//   signOut            → signs the current person out
+// Firebase sign-in functions.
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
-// AUTH: our own setup from src/firebase.js.
+// Our own setup from src/firebase.js.
 import { auth, provider } from './firebase'
+// CLOUD: every Firestore read/write lives in src/cloud.js.
+// "* as cloud" means we call them as cloud.addItems(...), cloud.deleteItem(...), etc.
+// That keeps them from clashing with this file's own deleteItem and toggleItem names.
+import * as cloud from './cloud'
 import './App.css'
 
 // Storage name for the current data shape (many lists).
 const STORAGE_KEY = 'family-checklist.lists'
 // Old storage name from the single-list version; only used for migration.
 const OLD_KEY = 'family-checklist.items'
+// CLOUD: set once this device has done its first-sign-in check, so it never uploads twice.
+const UPLOADED_KEY = 'family-checklist.uploaded'
 
 // Helper: build a new list.
 function makeList(name, items = []) {
@@ -47,8 +51,17 @@ function loadLists() {
   }
 }
 
+// CLOUD: turn a Firestore error into a plain-English message.
+// "permission-denied" means the security rules refused this account.
+function friendlyError(error) {
+  if (error.code === 'permission-denied') {
+    return "This Google account isn't on the family list, so it can't see family lists."
+  }
+  return `Sync problem: ${error.code ?? error.message}`
+}
+
 function App() {
-  const [lists, setLists] = useState(loadLists)     // all lists
+  const [lists, setLists] = useState(loadLists)     // this device's lists (signed out)
   const [activeId, setActiveId] = useState(null)    // list on screen (null = first)
 
   const [newText, setNewText] = useState('')        // "add item" box
@@ -62,34 +75,91 @@ function App() {
   const [renamingList, setRenamingList] = useState(false)
   const [renameText, setRenameText] = useState('')
 
-  // AUTH: who is signed in (null = nobody), whether Firebase has finished
-  // checking (it takes a moment on startup), and any sign-in error to show.
+  // Who is signed in, whether Firebase has finished checking, any sign-in error.
   const [user, setUser] = useState(null)
   const [authReady, setAuthReady] = useState(false)
   const [authError, setAuthError] = useState('')
 
-  // The list on screen, and its items.
-  const activeList = lists.find((list) => list.id === activeId) ?? lists[0]
-  const items = activeList.items
+  // CLOUD: the family's lists and the items of the list on screen.
+  // null = still loading; [] = loaded and empty.
+  const [cloudLists, setCloudLists] = useState(null)
+  const [cloudItems, setCloudItems] = useState(null)
+  const [syncError, setSyncError] = useState('')
 
-  // Save whenever lists change; remove old single-list data once migrated.
+  // CLOUD: which lists to show. Signed in → cloud lists; signed out → device lists.
+  const viewLists = user ? (cloudLists ?? []) : lists
+  // The list on screen (or null when there are no lists yet).
+  const activeList = viewLists.find((list) => list.id === activeId) ?? viewLists[0] ?? null
+  // Its items. Cloud items come from their own live watcher below.
+  const items = !activeList ? [] : user ? (cloudItems ?? []) : activeList.items
+  // Small values the effects below depend on.
+  const uid = user ? user.uid : null
+  const activeCloudId = user && activeList ? activeList.id : null
+
+  // Save device lists whenever they change; remove old single-list data once migrated.
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(lists))
     localStorage.removeItem(OLD_KEY)
   }, [lists])
 
-  // AUTH: listen for sign-in / sign-out once, when the app starts.
-  // Firebase remembers you between visits, so a returning user shows as signed in.
-  // The function it returns stops listening if the app ever closes this screen.
+  // Listen for sign-in / sign-out once, when the app starts.
+  // CLOUD: switching between device and cloud lists resets what's on screen.
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser)   // a user object, or null if signed out
-      setAuthReady(true)     // Firebase has answered; safe to show the right button
+      setUser(currentUser)
+      setAuthReady(true)
+      setActiveId(null)
+      setEditingId(null)
+      setRenamingList(false)
+      setSyncError('')
     })
     return unsubscribe
   }, [])
 
-  // Replace the items of the list on screen; leave other lists alone.
+  // CLOUD: while signed in, watch the family's lists live.
+  // The function returned stops watching when you sign out.
+  useEffect(() => {
+    if (!uid) {
+      setCloudLists(null)
+      return
+    }
+    const stop = cloud.watchLists(setCloudLists, (error) => setSyncError(friendlyError(error)))
+    return stop
+  }, [uid])
+
+  // CLOUD: watch the items of the list on screen. Switching lists swaps the watcher.
+  useEffect(() => {
+    if (!activeCloudId) {
+      setCloudItems(null)
+      return
+    }
+    setCloudItems(null) // show "loading" until the first answer arrives
+    const stop = cloud.watchItems(activeCloudId, setCloudItems, (error) =>
+      setSyncError(friendlyError(error))
+    )
+    return stop
+  }, [activeCloudId])
+
+  // CLOUD: first sign-in on this device. If the family has no cloud lists yet,
+  // copy this device's lists up. Done once per device (UPLOADED_KEY).
+  // Offline, or an account not on the family list → it fails quietly; we try next time.
+  useEffect(() => {
+    if (!uid) return
+    if (localStorage.getItem(UPLOADED_KEY)) return
+    cloud
+      .hasCloudLists()
+      .then((hasLists) => (hasLists ? null : cloud.uploadLocalLists(loadLists())))
+      .then(() => localStorage.setItem(UPLOADED_KEY, 'yes'))
+      .catch(() => {})
+  }, [uid])
+
+  // CLOUD: start a cloud write without waiting for the server.
+  // Firestore updates the screen right away; we only show an error if it fails.
+  function run(promise) {
+    promise.catch((error) => setSyncError(friendlyError(error)))
+  }
+
+  // Replace the items of the device list on screen; leave other lists alone.
   function updateItems(newItems) {
     setLists(
       lists.map((list) =>
@@ -100,21 +170,17 @@ function App() {
 
   // ---------- Sign in ----------
 
-  // AUTH: open Google's account picker. "async/await" waits for the popup to finish.
   async function handleSignIn() {
     setAuthError('')
     try {
       await signInWithPopup(auth, provider)
-      // No setUser here: onAuthStateChanged above notices the sign-in for us.
     } catch (error) {
-      // Closing the popup on purpose isn't an error worth showing.
       if (error.code !== 'auth/popup-closed-by-user') {
         setAuthError(`Sign-in failed: ${error.code ?? error.message}`)
       }
     }
   }
 
-  // AUTH: sign out. Lists stay on this device.
   async function handleSignOut() {
     setAuthError('')
     try {
@@ -125,6 +191,7 @@ function App() {
   }
 
   // ---------- Items ----------
+  // CLOUD: each action checks "user". Signed in → cloud; signed out → device.
 
   function handleAdd(event) {
     event.preventDefault()
@@ -133,29 +200,45 @@ function App() {
       .map((part) => part.trim())
       .filter((part) => part !== '')
     if (parts.length === 0) return
-    const newItems = parts.map((text) => ({
-      id: crypto.randomUUID(),
-      text: text,
-      done: false,
-    }))
-    updateItems([...items, ...newItems])
+    if (user) {
+      run(cloud.addItems(activeList.id, parts))
+    } else {
+      const newItems = parts.map((text) => ({
+        id: crypto.randomUUID(),
+        text: text,
+        done: false,
+      }))
+      updateItems([...items, ...newItems])
+    }
     setNewText('')
   }
 
-  function toggleItem(id) {
-    updateItems(
-      items.map((item) =>
-        item.id === id ? { ...item, done: !item.done } : item
+  // Now takes the whole item, because the cloud needs to know its current "done".
+  function toggleItem(item) {
+    if (user) {
+      run(cloud.setItemDone(activeList.id, item.id, !item.done))
+    } else {
+      updateItems(
+        items.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i))
       )
-    )
+    }
   }
 
   function deleteItem(id) {
-    updateItems(items.filter((item) => item.id !== id))
+    if (user) {
+      run(cloud.deleteItem(activeList.id, id))
+    } else {
+      updateItems(items.filter((item) => item.id !== id))
+    }
   }
 
   function clearTicked() {
-    updateItems(items.filter((item) => !item.done))
+    if (user) {
+      const tickedIds = items.filter((item) => item.done).map((item) => item.id)
+      run(cloud.deleteItems(activeList.id, tickedIds))
+    } else {
+      updateItems(items.filter((item) => !item.done))
+    }
   }
 
   function startEdit(item) {
@@ -166,18 +249,21 @@ function App() {
   function saveEdit() {
     const text = editText.trim()
     if (text !== '') {
-      updateItems(
-        items.map((item) =>
-          item.id === editingId ? { ...item, text: text } : item
+      if (user) {
+        run(cloud.renameItem(activeList.id, editingId, text))
+      } else {
+        updateItems(
+          items.map((item) =>
+            item.id === editingId ? { ...item, text: text } : item
+          )
         )
-      )
+      }
     }
     setEditingId(null)
   }
 
   // ---------- Lists ----------
 
-  // Switch lists; stop any item edit or rename in progress.
   function switchList(id) {
     setActiveId(id)
     setEditingId(null)
@@ -188,38 +274,51 @@ function App() {
     event.preventDefault()
     const name = newListName.trim()
     if (name === '') return
-    const list = makeList(name)
-    setLists([...lists, list])
-    setActiveId(list.id)
+    if (user) {
+      // The new ID is made on the device, so we can switch to it right away.
+      const { id, saved } = cloud.addList(name)
+      run(saved)
+      setActiveId(id)
+    } else {
+      const list = makeList(name)
+      setLists([...lists, list])
+      setActiveId(list.id)
+    }
     setNewListName('')
     setShowNewList(false)
   }
 
   function deleteActiveList() {
-    if (lists.length === 1) return
+    if (viewLists.length <= 1) return
     const ok = window.confirm(`Delete "${activeList.name}" and all its items?`)
     if (!ok) return
-    const rest = lists.filter((list) => list.id !== activeList.id)
-    setLists(rest)
+    const rest = viewLists.filter((list) => list.id !== activeList.id)
+    if (user) {
+      run(cloud.deleteList(activeList.id))
+    } else {
+      setLists(rest)
+    }
     setActiveId(rest[0].id)
     setRenamingList(false)
   }
 
-  // Open the rename box with the current name filled in.
   function startRenameList() {
     setRenameText(activeList.name)
     setRenamingList(true)
   }
 
-  // Save the new name (Enter or tapping elsewhere). Empty = keep the old name.
   function saveRenameList() {
     const name = renameText.trim()
     if (name !== '') {
-      setLists(
-        lists.map((list) =>
-          list.id === activeList.id ? { ...list, name: name } : list
+      if (user) {
+        run(cloud.renameList(activeList.id, name))
+      } else {
+        setLists(
+          lists.map((list) =>
+            list.id === activeList.id ? { ...list, name: name } : list
+          )
         )
-      )
+      }
     }
     setRenamingList(false)
   }
@@ -227,46 +326,62 @@ function App() {
   const remaining = items.filter((item) => !item.done).length
   const tickedCount = items.length - remaining
 
+  // CLOUD: the line under the tabs, depending on what's loaded.
+  let status
+  if (user && cloudLists === null) {
+    status = 'Loading family lists…'
+  } else if (!activeList) {
+    status = 'No lists yet. Tap + List to start one.'
+  } else if (user && cloudItems === null) {
+    status = `${activeList.name}: loading…`
+  } else if (items.length === 0) {
+    status = `${activeList.name} is empty.`
+  } else {
+    status = `${activeList.name}: ${remaining} of ${items.length} left`
+  }
+
   return (
     <main className="app">
       <h1>Family Checklist</h1>
 
-      {/* AUTH: sign-in bar. Three states: still checking, signed in, signed out.
-          It reuses the existing "summary" and "rename-list" styles, so no CSS change tonight. */}
+      {/* Sign-in bar. CLOUD: also says where the lists live. */}
       <div className="auth-bar">
         {!authReady ? (
           <p className="summary">Checking sign-in…</p>
         ) : user ? (
           <>
             <p className="summary">
-              Signed in as {user.displayName ?? user.email}
+              Signed in as {user.displayName ?? user.email} · Family lists, synced
             </p>
             <button className="rename-list" onClick={handleSignOut}>
               Sign out
             </button>
           </>
         ) : (
-          <button className="rename-list" onClick={handleSignIn}>
-            Sign in with Google
-          </button>
+          <>
+            <p className="summary">Lists on this device only</p>
+            <button className="rename-list" onClick={handleSignIn}>
+              Sign in with Google
+            </button>
+          </>
         )}
         {authError && <p className="summary">{authError}</p>}
+        {syncError && <p className="summary">{syncError}</p>}
       </div>
 
       {/* List tabs. The active tab can be tapped to rename it. */}
       <nav className="list-tabs" aria-label="Lists">
-        {lists.map((list) =>
-          // If this is the active list and we're renaming, show a text box instead of a tab.
-          list.id === activeList.id && renamingList ? (
+        {viewLists.map((list) =>
+          list.id === activeList?.id && renamingList ? (
             <input
               key={list.id}
               className="tab tab-input"
               type="text"
               value={renameText}
               onChange={(e) => setRenameText(e.target.value)}
-              onBlur={saveRenameList}                       // tapping elsewhere saves
+              onBlur={saveRenameList}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') saveRenameList()     // Enter saves
+                if (e.key === 'Enter') saveRenameList()
               }}
               autoFocus
               aria-label="Rename list"
@@ -274,12 +389,11 @@ function App() {
           ) : (
             <button
               key={list.id}
-              className={list.id === activeList.id ? 'tab active' : 'tab'}
-              // Tapping the active tab renames it; tapping another tab switches to it.
+              className={list.id === activeList?.id ? 'tab active' : 'tab'}
               onClick={() =>
-                list.id === activeList.id ? startRenameList() : switchList(list.id)
+                list.id === activeList?.id ? startRenameList() : switchList(list.id)
               }
-              title={list.id === activeList.id ? 'Tap to rename' : undefined}
+              title={list.id === activeList?.id ? 'Tap to rename' : undefined}
             >
               {list.name}
             </button>
@@ -314,22 +428,21 @@ function App() {
         </form>
       )}
 
-      <p className="summary">
-        {items.length === 0
-          ? `${activeList.name} is empty.`
-          : `${activeList.name}: ${remaining} of ${items.length} left`}
-      </p>
+      <p className="summary">{status}</p>
 
-      <form className="add-form" onSubmit={handleAdd}>
-        <input
-          type="text"
-          value={newText}
-          onChange={(e) => setNewText(e.target.value)}
-          placeholder="Add anything, or several: milk, eggs, beans"
-          aria-label="New item"
-        />
-        <button type="submit">Add</button>
-      </form>
+      {/* CLOUD: the add box and buttons only show when there is a list to work on. */}
+      {activeList && (
+        <form className="add-form" onSubmit={handleAdd}>
+          <input
+            type="text"
+            value={newText}
+            onChange={(e) => setNewText(e.target.value)}
+            placeholder="Add anything, or several: milk, eggs, beans"
+            aria-label="New item"
+          />
+          <button type="submit">Add</button>
+        </form>
+      )}
 
       <ul className="items">
         {items.map((item) => (
@@ -337,7 +450,7 @@ function App() {
             <input
               type="checkbox"
               checked={item.done}
-              onChange={() => toggleItem(item.id)}
+              onChange={() => toggleItem(item)}
               aria-label={`Tick ${item.text}`}
             />
             {editingId === item.id ? (
@@ -373,22 +486,23 @@ function App() {
         ))}
       </ul>
 
-      {/* Buttons under the list. Rename list is always available. */}
-      <div className="list-actions">
-        {tickedCount > 0 && (
-          <button className="clear-ticked" onClick={clearTicked}>
-            Clear {tickedCount} ticked
+      {activeList && (
+        <div className="list-actions">
+          {tickedCount > 0 && (
+            <button className="clear-ticked" onClick={clearTicked}>
+              Clear {tickedCount} ticked
+            </button>
+          )}
+          <button className="rename-list" onClick={startRenameList}>
+            Rename list
           </button>
-        )}
-        <button className="rename-list" onClick={startRenameList}>
-          Rename list
-        </button>
-        {lists.length > 1 && (
-          <button className="delete-list" onClick={deleteActiveList}>
-            Delete list
-          </button>
-        )}
-      </div>
+          {viewLists.length > 1 && (
+            <button className="delete-list" onClick={deleteActiveList}>
+              Delete list
+            </button>
+          )}
+        </div>
+      )}
     </main>
   )
 }
