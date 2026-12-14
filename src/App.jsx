@@ -2,7 +2,7 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-12 (Week 2 Day 3: sync lists to Firestore)
+ * Updated: 2026-12-14 (tidy sign-in bar; items show who added them)
  * Purpose: Family Checklist. Several lists (Groceries, Packing...).
  *          Each list: add, tick, edit, delete items; clear ticked.
  *          Lists: create, switch, rename, delete.
@@ -17,9 +17,8 @@ import { useState, useEffect } from 'react'
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 // Our own setup from src/firebase.js.
 import { auth, provider } from './firebase'
-// CLOUD: every Firestore read/write lives in src/cloud.js.
+// Every Firestore read/write lives in src/cloud.js.
 // "* as cloud" means we call them as cloud.addItems(...), cloud.deleteItem(...), etc.
-// That keeps them from clashing with this file's own deleteItem and toggleItem names.
 import * as cloud from './cloud'
 import './App.css'
 
@@ -27,7 +26,7 @@ import './App.css'
 const STORAGE_KEY = 'family-checklist.lists'
 // Old storage name from the single-list version; only used for migration.
 const OLD_KEY = 'family-checklist.items'
-// CLOUD: set once this device has done its first-sign-in check, so it never uploads twice.
+// Set once this device has done its first-sign-in check, so it never uploads twice.
 const UPLOADED_KEY = 'family-checklist.uploaded'
 
 // Helper: build a new list.
@@ -51,13 +50,23 @@ function loadLists() {
   }
 }
 
-// CLOUD: turn a Firestore error into a plain-English message.
+// Turn a Firestore error into a plain-English message.
 // "permission-denied" means the security rules refused this account.
 function friendlyError(error) {
   if (error.code === 'permission-denied') {
     return "This Google account isn't on the family list, so it can't see family lists."
   }
   return `Sync problem: ${error.code ?? error.message}`
+}
+
+// NEW (12/14): a short name for the signed-in person.
+// "Raghav Anand" → "Raghav". No Google name? Use the part of the email before @.
+function firstNameOf(user) {
+  if (!user) return null
+  const fromName = user.displayName ? user.displayName.trim().split(' ')[0] : ''
+  if (fromName) return fromName
+  const fromEmail = user.email ? user.email.split('@')[0] : ''
+  return fromEmail || 'Someone'
 }
 
 function App() {
@@ -80,13 +89,13 @@ function App() {
   const [authReady, setAuthReady] = useState(false)
   const [authError, setAuthError] = useState('')
 
-  // CLOUD: the family's lists and the items of the list on screen.
+  // The family's lists and the items of the list on screen.
   // null = still loading; [] = loaded and empty.
   const [cloudLists, setCloudLists] = useState(null)
   const [cloudItems, setCloudItems] = useState(null)
   const [syncError, setSyncError] = useState('')
 
-  // CLOUD: which lists to show. Signed in → cloud lists; signed out → device lists.
+  // Which lists to show. Signed in → cloud lists; signed out → device lists.
   const viewLists = user ? (cloudLists ?? []) : lists
   // The list on screen (or null when there are no lists yet).
   const activeList = viewLists.find((list) => list.id === activeId) ?? viewLists[0] ?? null
@@ -95,6 +104,8 @@ function App() {
   // Small values the effects below depend on.
   const uid = user ? user.uid : null
   const activeCloudId = user && activeList ? activeList.id : null
+  // NEW (12/14): the signed-in person's first name (null when signed out).
+  const myName = firstNameOf(user)
 
   // Save device lists whenever they change; remove old single-list data once migrated.
   useEffect(() => {
@@ -103,7 +114,7 @@ function App() {
   }, [lists])
 
   // Listen for sign-in / sign-out once, when the app starts.
-  // CLOUD: switching between device and cloud lists resets what's on screen.
+  // Switching between device and cloud lists resets what's on screen.
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser)
@@ -116,8 +127,7 @@ function App() {
     return unsubscribe
   }, [])
 
-  // CLOUD: while signed in, watch the family's lists live.
-  // The function returned stops watching when you sign out.
+  // While signed in, watch the family's lists live.
   useEffect(() => {
     if (!uid) {
       setCloudLists(null)
@@ -127,7 +137,7 @@ function App() {
     return stop
   }, [uid])
 
-  // CLOUD: watch the items of the list on screen. Switching lists swaps the watcher.
+  // Watch the items of the list on screen. Switching lists swaps the watcher.
   useEffect(() => {
     if (!activeCloudId) {
       setCloudItems(null)
@@ -140,9 +150,8 @@ function App() {
     return stop
   }, [activeCloudId])
 
-  // CLOUD: first sign-in on this device. If the family has no cloud lists yet,
+  // First sign-in on this device. If the family has no cloud lists yet,
   // copy this device's lists up. Done once per device (UPLOADED_KEY).
-  // Offline, or an account not on the family list → it fails quietly; we try next time.
   useEffect(() => {
     if (!uid) return
     if (localStorage.getItem(UPLOADED_KEY)) return
@@ -153,7 +162,7 @@ function App() {
       .catch(() => {})
   }, [uid])
 
-  // CLOUD: start a cloud write without waiting for the server.
+  // Start a cloud write without waiting for the server.
   // Firestore updates the screen right away; we only show an error if it fails.
   function run(promise) {
     promise.catch((error) => setSyncError(friendlyError(error)))
@@ -191,7 +200,7 @@ function App() {
   }
 
   // ---------- Items ----------
-  // CLOUD: each action checks "user". Signed in → cloud; signed out → device.
+  // Each action checks "user". Signed in → cloud; signed out → device.
 
   function handleAdd(event) {
     event.preventDefault()
@@ -201,7 +210,8 @@ function App() {
       .filter((part) => part !== '')
     if (parts.length === 0) return
     if (user) {
-      run(cloud.addItems(activeList.id, parts))
+      // NEW (12/14): pass your first name so everyone sees who added it.
+      run(cloud.addItems(activeList.id, parts, myName))
     } else {
       const newItems = parts.map((text) => ({
         id: crypto.randomUUID(),
@@ -213,7 +223,7 @@ function App() {
     setNewText('')
   }
 
-  // Now takes the whole item, because the cloud needs to know its current "done".
+  // Takes the whole item, because the cloud needs to know its current "done".
   function toggleItem(item) {
     if (user) {
       run(cloud.setItemDone(activeList.id, item.id, !item.done))
@@ -326,7 +336,7 @@ function App() {
   const remaining = items.filter((item) => !item.done).length
   const tickedCount = items.length - remaining
 
-  // CLOUD: the line under the tabs, depending on what's loaded.
+  // The line under the tabs, depending on what's loaded.
   let status
   if (user && cloudLists === null) {
     status = 'Loading family lists…'
@@ -344,29 +354,28 @@ function App() {
     <main className="app">
       <h1>Family Checklist</h1>
 
-      {/* Sign-in bar. CLOUD: also says where the lists live. */}
+      {/* NEW (12/14): sign-in bar as one tidy row: status on the left, button on the right.
+          Uses its own styles (auth-*) instead of borrowing the Rename list button style. */}
       <div className="auth-bar">
         {!authReady ? (
-          <p className="summary">Checking sign-in…</p>
+          <p className="auth-status">Checking sign-in…</p>
         ) : user ? (
           <>
-            <p className="summary">
-              Signed in as {user.displayName ?? user.email} · Family lists, synced
-            </p>
-            <button className="rename-list" onClick={handleSignOut}>
+            <p className="auth-status">Signed in as {myName} · Family lists, synced</p>
+            <button className="auth-button" onClick={handleSignOut}>
               Sign out
             </button>
           </>
         ) : (
           <>
-            <p className="summary">Lists on this device only</p>
-            <button className="rename-list" onClick={handleSignIn}>
+            <p className="auth-status">Lists on this device only</p>
+            <button className="auth-button primary" onClick={handleSignIn}>
               Sign in with Google
             </button>
           </>
         )}
-        {authError && <p className="summary">{authError}</p>}
-        {syncError && <p className="summary">{syncError}</p>}
+        {authError && <p className="auth-message">{authError}</p>}
+        {syncError && <p className="auth-message">{syncError}</p>}
       </div>
 
       {/* List tabs. The active tab can be tapped to rename it. */}
@@ -430,7 +439,7 @@ function App() {
 
       <p className="summary">{status}</p>
 
-      {/* CLOUD: the add box and buttons only show when there is a list to work on. */}
+      {/* The add box and buttons only show when there is a list to work on. */}
       {activeList && (
         <form className="add-form" onSubmit={handleAdd}>
           <input
@@ -453,28 +462,35 @@ function App() {
               onChange={() => toggleItem(item)}
               aria-label={`Tick ${item.text}`}
             />
-            {editingId === item.id ? (
-              <input
-                className="edit-input"
-                type="text"
-                value={editText}
-                onChange={(e) => setEditText(e.target.value)}
-                onBlur={saveEdit}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') saveEdit()
-                }}
-                autoFocus
-                aria-label="Edit item"
-              />
-            ) : (
-              <span
-                className="item-text"
-                onClick={() => startEdit(item)}
-                title="Tap to edit"
-              >
-                {item.text}
-              </span>
-            )}
+            {/* NEW (12/14): item-body stacks the text (or edit box) and "added by" in a column. */}
+            <div className="item-body">
+              {editingId === item.id ? (
+                <input
+                  className="edit-input"
+                  type="text"
+                  value={editText}
+                  onChange={(e) => setEditText(e.target.value)}
+                  onBlur={saveEdit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') saveEdit()
+                  }}
+                  autoFocus
+                  aria-label="Edit item"
+                />
+              ) : (
+                <span
+                  className="item-text"
+                  onClick={() => startEdit(item)}
+                  title="Tap to edit"
+                >
+                  {item.text}
+                </span>
+              )}
+              {/* NEW (12/14): only cloud items saved after today have addedBy. */}
+              {user && item.addedBy && (
+                <span className="added-by">added by {item.addedBy}</span>
+              )}
+            </div>
             <button
               className="delete"
               onClick={() => deleteItem(item.id)}

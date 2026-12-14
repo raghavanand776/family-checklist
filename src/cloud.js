@@ -2,13 +2,14 @@
  * File: src/cloud.js
  * Author: Raghav Anand
  * Created: 2026-12-12
- * Updated: 2026-12-12 (writes don't wait for the server; first-sign-in check asks the server)
+ * Updated: 2026-12-14 (items remember who added them: addedBy)
  * Purpose: All Firestore reads and writes for Family Checklist, in one place.
  *          App.jsx calls these functions; it never talks to Firestore directly.
  *
  * Data shape in Firestore:
  *   families/{FAMILY_ID}/lists/{listId}                 → { name, createdAt }
- *   families/{FAMILY_ID}/lists/{listId}/items/{itemId}  → { text, done, createdAt }
+ *   families/{FAMILY_ID}/lists/{listId}/items/{itemId}  → { text, done, createdAt, addedBy? }
+ *   (addedBy = first name of whoever added the item; older items don't have it)
  *
  * Offline note: Firestore applies every write to the local copy right away
  * and sends it when the connection is back. The promise a write returns only
@@ -75,7 +76,9 @@ export function watchLists(onChange, onError) {
   )
 }
 
-// Watch the items of one list, oldest first. Calls onChange([{ id, text, done }, ...]).
+// Watch the items of one list, oldest first.
+// Calls onChange([{ id, text, done, addedBy }, ...]).
+// UPDATED (12/14): addedBy is null for items added before this change.
 export function watchItems(listId, onChange, onError) {
   const q = query(itemsRef(listId), orderBy('createdAt'))
   return onSnapshot(
@@ -85,6 +88,7 @@ export function watchItems(listId, onChange, onError) {
         id: d.id,
         text: d.data().text,
         done: d.data().done,
+        addedBy: d.data().addedBy ?? null,
       }))
       onChange(items)
     },
@@ -124,12 +128,18 @@ export async function deleteList(listId) {
 
 // Add one or more items at once (the "milk, eggs, beans" case).
 // "+ index" keeps them in the order typed, even within the same millisecond.
-export function addItems(listId, texts) {
+// UPDATED (12/14): addedBy = the first name of the person adding them.
+export function addItems(listId, texts, addedBy) {
   const batch = writeBatch(db)
   const now = Date.now()
   texts.forEach((text, index) => {
     const newItem = doc(itemsRef(listId)) // a new document with an auto-generated ID
-    batch.set(newItem, { text: text, done: false, createdAt: now + index })
+    batch.set(newItem, {
+      text: text,
+      done: false,
+      createdAt: now + index,
+      addedBy: addedBy,
+    })
   })
   return batch.commit()
 }

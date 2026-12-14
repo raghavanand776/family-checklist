@@ -2,7 +2,7 @@
  * File:    src/App.css
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-09 (rename list: tab input + Rename button)
+ * Updated: 2026-12-14 (sign-in bar as a tidy row; "added by" under items)
  * Purpose: Styles for the checklist screen.
  *          Mobile-first: sized for a phone, centered on a laptop.
  *          Colors use transparency so they work in light AND dark mode.
@@ -18,6 +18,54 @@
 .app h1 {
   font-size: 1.8rem;
   margin: 0 0 4px;
+}
+
+/* NEW (12/14): sign-in bar. One row: status text on the left, button on the right.
+   flex-wrap lets it fold onto two lines on a very narrow phone. */
+.auth-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 10px;
+}
+
+/* NEW (12/14): "Signed in as Raghav · Family lists, synced" / "Lists on this device only". */
+.auth-status {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+
+/* NEW (12/14): small pill button for Sign out. */
+.auth-button {
+  padding: 6px 12px;
+  font-size: 0.9rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* NEW (12/14): Sign in with Google stands out in the app's purple. */
+.auth-button.primary {
+  background: #646cff;
+  border-color: #646cff;
+  color: white;
+}
+
+/* NEW (12/14): sign-in or sync errors, in red, on their own line inside the bar. */
+.auth-message {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  color: #e5484d;
 }
 
 /* Row of list tabs; scrolls sideways if there are many lists. */
@@ -48,7 +96,7 @@
   color: white;
 }
 
-/* NEW: the rename box that replaces the active tab while renaming. */
+/* The rename box that replaces the active tab while renaming. */
 .tab-input {
   min-width: 140px;
   border: 2px solid #646cff;   /* purple border = editing */
@@ -121,10 +169,26 @@
   cursor: pointer;
 }
 
+/* NEW (12/14): holds the item text (or edit box) with "added by" underneath.
+   min-width: 0 lets long text wrap instead of pushing the ✕ off screen. */
+.item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .item-text {
   flex: 1;
   cursor: text;
   word-break: break-word;
+}
+
+/* NEW (12/14): small grey "added by Kavya" line under an item. */
+.added-by {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  opacity: 0.55;
 }
 
 .edit-input {
@@ -164,7 +228,7 @@
   margin-top: 16px;
 }
 
-/* NEW: .rename-list shares the quiet outlined style. */
+/* Quiet outlined buttons under the list. */
 .clear-ticked,
 .rename-list,
 .delete-list {
