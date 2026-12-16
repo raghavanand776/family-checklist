@@ -2,13 +2,13 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-15 (email shown under your name in the sign-in bar)
+ * Updated: 2026-12-15 (email in bar; popup can't open twice; sign in required to see lists)
  * Purpose: Family Checklist. Several lists (Groceries, Packing...).
  *          Each list: add, tick, edit, delete items; clear ticked.
  *          Lists: create, switch, rename, delete.
- *          Signed out: lists live on this device (localStorage).
  *          Signed in:  the family's lists live in Firestore and sync live
  *                      across everyone's phones (works offline too).
+ *          Signed out: a sign-in screen only (device lists are kept but hidden).
  *          First sign-in on a device: copies device lists up if the family has none.
  *          Each account can set a nickname, shown on items it adds or ticks.
  */
@@ -82,7 +82,7 @@ function itemMeta(item) {
 }
 
 function App() {
-  const [lists, setLists] = useState(loadLists)     // this device's lists (signed out)
+  const [lists, setLists] = useState(loadLists)     // this device's lists (kept, hidden when signed out)
   const [activeId, setActiveId] = useState(null)    // list on screen (null = first)
 
   const [newText, setNewText] = useState('')        // "add item" box
@@ -100,6 +100,8 @@ function App() {
   const [user, setUser] = useState(null)
   const [authReady, setAuthReady] = useState(false)
   const [authError, setAuthError] = useState('')
+  // NEW (12/15b): true while the Google popup is open, so it can't be opened twice.
+  const [signingIn, setSigningIn] = useState(false)
 
   // The family's lists and the items of the list on screen.
   // null = still loading; [] = loaded and empty.
@@ -210,14 +212,23 @@ function App() {
 
   // ---------- Sign in ----------
 
+  // UPDATED (12/15b): one popup at a time.
+  //   - if a popup is already open, a second click does nothing
+  //   - closing the popup, or a cancelled duplicate popup, isn't shown as an error
+  //   - "finally" turns the button back on whether sign-in worked or not
   async function handleSignIn() {
+    if (signingIn) return
     setAuthError('')
+    setSigningIn(true)
     try {
       await signInWithPopup(auth, provider)
     } catch (error) {
-      if (error.code !== 'auth/popup-closed-by-user') {
+      const notReallyErrors = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request']
+      if (!notReallyErrors.includes(error.code)) {
         setAuthError(`Sign-in failed: ${error.code ?? error.message}`)
       }
+    } finally {
+      setSigningIn(false)
     }
   }
 
@@ -448,9 +459,15 @@ function App() {
           </>
         ) : (
           <>
-            <p className="auth-status">Lists on this device only</p>
-            <button className="auth-button primary" onClick={handleSignIn}>
-              Sign in with Google
+            {/* NEW (12/15c): signed out = a sign-in screen, not device lists. */}
+            <p className="auth-status">Sign in to see your family's lists</p>
+            {/* NEW (12/15b): disabled while the popup is open, and says so. */}
+            <button
+              className="auth-button primary"
+              onClick={handleSignIn}
+              disabled={signingIn}
+            >
+              {signingIn ? 'Opening Google…' : 'Sign in with Google'}
             </button>
           </>
         )}
@@ -458,146 +475,152 @@ function App() {
         {syncError && <p className="auth-message">{syncError}</p>}
       </div>
 
-      {/* List tabs. The active tab can be tapped to rename it. */}
-      <nav className="list-tabs" aria-label="Lists">
-        {viewLists.map((list) =>
-          list.id === activeList?.id && renamingList ? (
-            <input
-              key={list.id}
-              className="tab tab-input"
-              type="text"
-              value={renameText}
-              onChange={(e) => setRenameText(e.target.value)}
-              onBlur={saveRenameList}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') saveRenameList()
-              }}
-              autoFocus
-              aria-label="Rename list"
-            />
-          ) : (
-            <button
-              key={list.id}
-              className={list.id === activeList?.id ? 'tab active' : 'tab'}
-              onClick={() =>
-                list.id === activeList?.id ? startRenameList() : switchList(list.id)
-              }
-              title={list.id === activeList?.id ? 'Tap to rename' : undefined}
-            >
-              {list.name}
-            </button>
-          )
-        )}
-        <button className="tab add-tab" onClick={() => setShowNewList(true)}>
-          + List
-        </button>
-      </nav>
-
-      {showNewList && (
-        <form className="add-form" onSubmit={handleAddList}>
-          <input
-            type="text"
-            value={newListName}
-            onChange={(e) => setNewListName(e.target.value)}
-            placeholder="New list name, e.g. Packing"
-            aria-label="New list name"
-            autoFocus
-          />
-          <button type="submit">Create</button>
-          <button
-            type="button"
-            className="cancel"
-            onClick={() => {
-              setShowNewList(false)
-              setNewListName('')
-            }}
-          >
-            Cancel
-          </button>
-        </form>
-      )}
-
-      <p className="summary">{status}</p>
-
-      {/* The add box and buttons only show when there is a list to work on. */}
-      {activeList && (
-        <form className="add-form" onSubmit={handleAdd}>
-          <input
-            type="text"
-            value={newText}
-            onChange={(e) => setNewText(e.target.value)}
-            placeholder="Add anything, or several: milk, eggs, beans"
-            aria-label="New item"
-          />
-          <button type="submit">Add</button>
-        </form>
-      )}
-
-      <ul className="items">
-        {items.map((item) => (
-          <li key={item.id} className={item.done ? 'item done' : 'item'}>
-            <input
-              type="checkbox"
-              checked={item.done}
-              onChange={() => toggleItem(item)}
-              aria-label={`Tick ${item.text}`}
-            />
-            {/* item-body stacks the text (or edit box) and the "added by / ticked by" line. */}
-            <div className="item-body">
-              {editingId === item.id ? (
+      {/* NEW (12/15c): everything below only shows when signed in.
+          <> ... </> is a "fragment": it groups these parts without adding a box on screen. */}
+      {user && (
+        <>
+          {/* List tabs. The active tab can be tapped to rename it. */}
+          <nav className="list-tabs" aria-label="Lists">
+            {viewLists.map((list) =>
+              list.id === activeList?.id && renamingList ? (
                 <input
-                  className="edit-input"
+                  key={list.id}
+                  className="tab tab-input"
                   type="text"
-                  value={editText}
-                  onChange={(e) => setEditText(e.target.value)}
-                  onBlur={saveEdit}
+                  value={renameText}
+                  onChange={(e) => setRenameText(e.target.value)}
+                  onBlur={saveRenameList}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') saveEdit()
+                    if (e.key === 'Enter') saveRenameList()
                   }}
                   autoFocus
-                  aria-label="Edit item"
+                  aria-label="Rename list"
                 />
               ) : (
-                <span
-                  className="item-text"
-                  onClick={() => startEdit(item)}
-                  title="Tap to edit"
+                <button
+                  key={list.id}
+                  className={list.id === activeList?.id ? 'tab active' : 'tab'}
+                  onClick={() =>
+                    list.id === activeList?.id ? startRenameList() : switchList(list.id)
+                  }
+                  title={list.id === activeList?.id ? 'Tap to rename' : undefined}
                 >
-                  {item.text}
-                </span>
+                  {list.name}
+                </button>
+              )
+            )}
+            <button className="tab add-tab" onClick={() => setShowNewList(true)}>
+              + List
+            </button>
+          </nav>
+
+          {showNewList && (
+            <form className="add-form" onSubmit={handleAddList}>
+              <input
+                type="text"
+                value={newListName}
+                onChange={(e) => setNewListName(e.target.value)}
+                placeholder="New list name, e.g. Packing"
+                aria-label="New list name"
+                autoFocus
+              />
+              <button type="submit">Create</button>
+              <button
+                type="button"
+                className="cancel"
+                onClick={() => {
+                  setShowNewList(false)
+                  setNewListName('')
+                }}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+
+          <p className="summary">{status}</p>
+
+          {/* The add box and buttons only show when there is a list to work on. */}
+          {activeList && (
+            <form className="add-form" onSubmit={handleAdd}>
+              <input
+                type="text"
+                value={newText}
+                onChange={(e) => setNewText(e.target.value)}
+                placeholder="Add anything, or several: milk, eggs, beans"
+                aria-label="New item"
+              />
+              <button type="submit">Add</button>
+            </form>
+          )}
+
+          <ul className="items">
+            {items.map((item) => (
+              <li key={item.id} className={item.done ? 'item done' : 'item'}>
+                <input
+                  type="checkbox"
+                  checked={item.done}
+                  onChange={() => toggleItem(item)}
+                  aria-label={`Tick ${item.text}`}
+                />
+                {/* item-body stacks the text (or edit box) and the "added by / ticked by" line. */}
+                <div className="item-body">
+                  {editingId === item.id ? (
+                    <input
+                      className="edit-input"
+                      type="text"
+                      value={editText}
+                      onChange={(e) => setEditText(e.target.value)}
+                      onBlur={saveEdit}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveEdit()
+                      }}
+                      autoFocus
+                      aria-label="Edit item"
+                    />
+                  ) : (
+                    <span
+                      className="item-text"
+                      onClick={() => startEdit(item)}
+                      title="Tap to edit"
+                    >
+                      {item.text}
+                    </span>
+                  )}
+                  {/* UPDATED (12/14b): "added by Raghav · ticked by Kavya" (cloud items only). */}
+                  {itemMeta(item) && (
+                    <span className="added-by">{itemMeta(item)}</span>
+                  )}
+                </div>
+                <button
+                  className="delete"
+                  onClick={() => deleteItem(item.id)}
+                  aria-label={`Delete ${item.text}`}
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          {activeList && (
+            <div className="list-actions">
+              {tickedCount > 0 && (
+                <button className="clear-ticked" onClick={clearTicked}>
+                  Clear {tickedCount} ticked
+                </button>
               )}
-              {/* UPDATED (12/14b): "added by Raghav · ticked by Kavya" (cloud items only). */}
-              {user && itemMeta(item) && (
-                <span className="added-by">{itemMeta(item)}</span>
+              <button className="rename-list" onClick={startRenameList}>
+                Rename list
+              </button>
+              {viewLists.length > 1 && (
+                <button className="delete-list" onClick={deleteActiveList}>
+                  Delete list
+                </button>
               )}
             </div>
-            <button
-              className="delete"
-              onClick={() => deleteItem(item.id)}
-              aria-label={`Delete ${item.text}`}
-            >
-              ✕
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      {activeList && (
-        <div className="list-actions">
-          {tickedCount > 0 && (
-            <button className="clear-ticked" onClick={clearTicked}>
-              Clear {tickedCount} ticked
-            </button>
           )}
-          <button className="rename-list" onClick={startRenameList}>
-            Rename list
-          </button>
-          {viewLists.length > 1 && (
-            <button className="delete-list" onClick={deleteActiveList}>
-              Delete list
-            </button>
-          )}
-        </div>
+        </>
       )}
     </main>
   )
