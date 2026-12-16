@@ -2,7 +2,7 @@
  * File:    src/App.css
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-14 (sign-in bar as a tidy row; "added by" under items)
+ * Updated: 2026-12-14 (sign-in bar row; "added by / ticked by"; nickname editing)
  * Purpose: Styles for the checklist screen.
  *          Mobile-first: sized for a phone, centered on a laptop.
  *          Colors use transparency so they work in light AND dark mode.
@@ -20,7 +20,7 @@
   margin: 0 0 4px;
 }
 
-/* NEW (12/14): sign-in bar. One row: status text on the left, button on the right.
+/* Sign-in bar. One row: status text on the left, button on the right.
    flex-wrap lets it fold onto two lines on a very narrow phone. */
 .auth-bar {
   display: flex;
@@ -34,14 +34,39 @@
   border-radius: 10px;
 }
 
-/* NEW (12/14): "Signed in as Raghav · Family lists, synced" / "Lists on this device only". */
+/* "Signed in as Raghav · Family lists, synced" / "Lists on this device only". */
 .auth-status {
   margin: 0;
   font-size: 0.9rem;
   opacity: 0.75;
 }
 
-/* NEW (12/14): small pill button for Sign out. */
+/* NEW (12/14b): your name in the bar is a button you tap to set a nickname.
+   It looks like text with a dotted underline, so it reads as "tap to edit". */
+.name-button {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* NEW (12/14b): the nickname box that replaces your name while editing.
+   16px font stops iPhone from zooming in when you tap it. */
+.nickname-input {
+  width: 140px;
+  padding: 4px 8px;
+  font-size: 1rem;
+  color: inherit;
+  background: transparent;
+  border: 2px solid #646cff;
+  border-radius: 6px;
+}
+
+/* Small pill button for Sign out. */
 .auth-button {
   padding: 6px 12px;
   font-size: 0.9rem;
@@ -53,14 +78,14 @@
   cursor: pointer;
 }
 
-/* NEW (12/14): Sign in with Google stands out in the app's purple. */
+/* Sign in with Google stands out in the app's purple. */
 .auth-button.primary {
   background: #646cff;
   border-color: #646cff;
   color: white;
 }
 
-/* NEW (12/14): sign-in or sync errors, in red, on their own line inside the bar. */
+/* Sign-in or sync errors, in red, on their own line inside the bar. */
 .auth-message {
   flex-basis: 100%;
   margin: 0;
@@ -169,7 +194,7 @@
   cursor: pointer;
 }
 
-/* NEW (12/14): holds the item text (or edit box) with "added by" underneath.
+/* Holds the item text (or edit box) with "added by / ticked by" underneath.
    min-width: 0 lets long text wrap instead of pushing the ✕ off screen. */
 .item-body {
   flex: 1;
@@ -184,7 +209,7 @@
   word-break: break-word;
 }
 
-/* NEW (12/14): small grey "added by Kavya" line under an item. */
+/* Small grey "added by Raghav · ticked by Kavya" line under an item. */
 .added-by {
   margin-top: 2px;
   font-size: 0.75rem;

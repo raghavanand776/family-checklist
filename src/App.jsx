@@ -2,7 +2,7 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-14 (tidy sign-in bar; items show who added them)
+ * Updated: 2026-12-14 (sign-in bar; added by / ticked by; per-account nicknames)
  * Purpose: Family Checklist. Several lists (Groceries, Packing...).
  *          Each list: add, tick, edit, delete items; clear ticked.
  *          Lists: create, switch, rename, delete.
@@ -10,6 +10,7 @@
  *          Signed in:  the family's lists live in Firestore and sync live
  *                      across everyone's phones (works offline too).
  *          First sign-in on a device: copies device lists up if the family has none.
+ *          Each account can set a nickname, shown on items it adds or ticks.
  */
 
 import { useState, useEffect } from 'react'
@@ -28,6 +29,8 @@ const STORAGE_KEY = 'family-checklist.lists'
 const OLD_KEY = 'family-checklist.items'
 // Set once this device has done its first-sign-in check, so it never uploads twice.
 const UPLOADED_KEY = 'family-checklist.uploaded'
+// NEW (12/14b): longest nickname allowed, so it fits in the bar and under items.
+const NICKNAME_MAX = 20
 
 // Helper: build a new list.
 function makeList(name, items = []) {
@@ -59,7 +62,7 @@ function friendlyError(error) {
   return `Sync problem: ${error.code ?? error.message}`
 }
 
-// NEW (12/14): a short name for the signed-in person.
+// A short name for the signed-in person, used when they have no nickname.
 // "Raghav Anand" → "Raghav". No Google name? Use the part of the email before @.
 function firstNameOf(user) {
   if (!user) return null
@@ -67,6 +70,15 @@ function firstNameOf(user) {
   if (fromName) return fromName
   const fromEmail = user.email ? user.email.split('@')[0] : ''
   return fromEmail || 'Someone'
+}
+
+// NEW (12/14b): the small grey line under an item, e.g. "added by Raghav · ticked by Kavya".
+// Returns '' when there's nothing to show.
+function itemMeta(item) {
+  const parts = []
+  if (item.addedBy) parts.push(`added by ${item.addedBy}`)
+  if (item.done && item.doneBy) parts.push(`ticked by ${item.doneBy}`)
+  return parts.join(' · ')
 }
 
 function App() {
@@ -95,6 +107,12 @@ function App() {
   const [cloudItems, setCloudItems] = useState(null)
   const [syncError, setSyncError] = useState('')
 
+  // NEW (12/14b): my nickname from Firestore (null = none set),
+  // whether the nickname box is open, and the text in it.
+  const [nickname, setNicknameState] = useState(null)
+  const [editingNickname, setEditingNickname] = useState(false)
+  const [nicknameText, setNicknameText] = useState('')
+
   // Which lists to show. Signed in → cloud lists; signed out → device lists.
   const viewLists = user ? (cloudLists ?? []) : lists
   // The list on screen (or null when there are no lists yet).
@@ -104,8 +122,8 @@ function App() {
   // Small values the effects below depend on.
   const uid = user ? user.uid : null
   const activeCloudId = user && activeList ? activeList.id : null
-  // NEW (12/14): the signed-in person's first name (null when signed out).
-  const myName = firstNameOf(user)
+  // UPDATED (12/14b): the name shown for me. Nickname if set, else my Google first name.
+  const myName = nickname || firstNameOf(user)
 
   // Save device lists whenever they change; remove old single-list data once migrated.
   useEffect(() => {
@@ -122,6 +140,7 @@ function App() {
       setActiveId(null)
       setEditingId(null)
       setRenamingList(false)
+      setEditingNickname(false)
       setSyncError('')
     })
     return unsubscribe
@@ -134,6 +153,18 @@ function App() {
       return
     }
     const stop = cloud.watchLists(setCloudLists, (error) => setSyncError(friendlyError(error)))
+    return stop
+  }, [uid])
+
+  // NEW (12/14b): while signed in, watch my nickname live (same on all my devices).
+  useEffect(() => {
+    if (!uid) {
+      setNicknameState(null)
+      return
+    }
+    const stop = cloud.watchNickname(uid, setNicknameState, (error) =>
+      setSyncError(friendlyError(error))
+    )
     return stop
   }, [uid])
 
@@ -199,6 +230,24 @@ function App() {
     }
   }
 
+  // ---------- Nickname ----------
+
+  // NEW (12/14b): open the nickname box with the current name filled in.
+  function startNickname() {
+    setNicknameText(nickname ?? '')
+    setEditingNickname(true)
+  }
+
+  // NEW (12/14b): save on Enter or tapping elsewhere.
+  // An empty box clears the nickname, so your Google first name shows again.
+  function saveNickname() {
+    const text = nicknameText.trim().slice(0, NICKNAME_MAX)
+    if (text !== (nickname ?? '')) {
+      run(cloud.setNickname(uid, text))
+    }
+    setEditingNickname(false)
+  }
+
   // ---------- Items ----------
   // Each action checks "user". Signed in → cloud; signed out → device.
 
@@ -210,7 +259,7 @@ function App() {
       .filter((part) => part !== '')
     if (parts.length === 0) return
     if (user) {
-      // NEW (12/14): pass your first name so everyone sees who added it.
+      // Pass my name (nickname or first name) so everyone sees who added it.
       run(cloud.addItems(activeList.id, parts, myName))
     } else {
       const newItems = parts.map((text) => ({
@@ -224,9 +273,10 @@ function App() {
   }
 
   // Takes the whole item, because the cloud needs to know its current "done".
+  // UPDATED (12/14b): ticking also saves who ticked it.
   function toggleItem(item) {
     if (user) {
-      run(cloud.setItemDone(activeList.id, item.id, !item.done))
+      run(cloud.setItemDone(activeList.id, item.id, !item.done, myName))
     } else {
       updateItems(
         items.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i))
@@ -354,14 +404,42 @@ function App() {
     <main className="app">
       <h1>Family Checklist</h1>
 
-      {/* NEW (12/14): sign-in bar as one tidy row: status on the left, button on the right.
-          Uses its own styles (auth-*) instead of borrowing the Rename list button style. */}
+      {/* Sign-in bar: status on the left, button on the right.
+          NEW (12/14b): tap your name to set a nickname. */}
       <div className="auth-bar">
         {!authReady ? (
           <p className="auth-status">Checking sign-in…</p>
         ) : user ? (
           <>
-            <p className="auth-status">Signed in as {myName} · Family lists, synced</p>
+            <p className="auth-status">
+              Signed in as{' '}
+              {editingNickname ? (
+                <input
+                  className="nickname-input"
+                  type="text"
+                  value={nicknameText}
+                  onChange={(e) => setNicknameText(e.target.value)}
+                  onBlur={saveNickname}                         // tapping elsewhere saves
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') saveNickname()       // Enter saves
+                    if (e.key === 'Escape') setEditingNickname(false) // Esc cancels
+                  }}
+                  maxLength={NICKNAME_MAX}
+                  placeholder={firstNameOf(user)}
+                  autoFocus
+                  aria-label="Nickname"
+                />
+              ) : (
+                <button
+                  className="name-button"
+                  onClick={startNickname}
+                  title="Tap to set a nickname"
+                >
+                  {myName}
+                </button>
+              )}{' '}
+              · Family lists, synced
+            </p>
             <button className="auth-button" onClick={handleSignOut}>
               Sign out
             </button>
@@ -462,7 +540,7 @@ function App() {
               onChange={() => toggleItem(item)}
               aria-label={`Tick ${item.text}`}
             />
-            {/* NEW (12/14): item-body stacks the text (or edit box) and "added by" in a column. */}
+            {/* item-body stacks the text (or edit box) and the "added by / ticked by" line. */}
             <div className="item-body">
               {editingId === item.id ? (
                 <input
@@ -486,9 +564,9 @@ function App() {
                   {item.text}
                 </span>
               )}
-              {/* NEW (12/14): only cloud items saved after today have addedBy. */}
-              {user && item.addedBy && (
-                <span className="added-by">added by {item.addedBy}</span>
+              {/* UPDATED (12/14b): "added by Raghav · ticked by Kavya" (cloud items only). */}
+              {user && itemMeta(item) && (
+                <span className="added-by">{itemMeta(item)}</span>
               )}
             </div>
             <button

@@ -2,14 +2,15 @@
  * File: src/cloud.js
  * Author: Raghav Anand
  * Created: 2026-12-12
- * Updated: 2026-12-14 (items remember who added them: addedBy)
+ * Updated: 2026-12-14 (addedBy on items; doneBy when ticked; per-account nicknames)
  * Purpose: All Firestore reads and writes for Family Checklist, in one place.
  *          App.jsx calls these functions; it never talks to Firestore directly.
  *
  * Data shape in Firestore:
  *   families/{FAMILY_ID}/lists/{listId}                 → { name, createdAt }
- *   families/{FAMILY_ID}/lists/{listId}/items/{itemId}  → { text, done, createdAt, addedBy? }
- *   (addedBy = first name of whoever added the item; older items don't have it)
+ *   families/{FAMILY_ID}/lists/{listId}/items/{itemId}  → { text, done, createdAt, addedBy?, doneBy? }
+ *   families/{FAMILY_ID}/members/{uid}                  → { nickname }
+ *   (addedBy / doneBy = the name shown at the time; older items may not have them)
  *
  * Offline note: Firestore applies every write to the local copy right away
  * and sends it when the connection is back. The promise a write returns only
@@ -59,6 +60,12 @@ function itemsRef(listId) {
   return collection(db, 'families', FAMILY_ID, 'lists', listId, 'items')
 }
 
+// NEW (12/14b): one family member's settings: families/anand-family/members/{uid}
+// uid = the permanent Firebase ID of a Google account (the "User UID" in the console).
+function memberDoc(uid) {
+  return doc(db, 'families', FAMILY_ID, 'members', uid)
+}
+
 // ---------- Live updates ----------
 
 // Watch all lists, oldest first. Calls onChange([{ id, name }, ...])
@@ -77,8 +84,8 @@ export function watchLists(onChange, onError) {
 }
 
 // Watch the items of one list, oldest first.
-// Calls onChange([{ id, text, done, addedBy }, ...]).
-// UPDATED (12/14): addedBy is null for items added before this change.
+// Calls onChange([{ id, text, done, addedBy, doneBy }, ...]).
+// addedBy / doneBy are null when an item doesn't have them.
 export function watchItems(listId, onChange, onError) {
   const q = query(itemsRef(listId), orderBy('createdAt'))
   return onSnapshot(
@@ -89,11 +96,31 @@ export function watchItems(listId, onChange, onError) {
         text: d.data().text,
         done: d.data().done,
         addedBy: d.data().addedBy ?? null,
+        doneBy: d.data().doneBy ?? null, // NEW (12/14b)
       }))
       onChange(items)
     },
     onError
   )
+}
+
+// NEW (12/14b): watch my own nickname. Calls onChange("Dad") or onChange(null)
+// if I haven't set one. Live, so a change on my phone shows on my laptop too.
+export function watchNickname(uid, onChange, onError) {
+  return onSnapshot(
+    memberDoc(uid),
+    (snapshot) => {
+      const nickname = snapshot.exists() ? snapshot.data().nickname : null
+      onChange(nickname || null)
+    },
+    onError
+  )
+}
+
+// NEW (12/14b): save my nickname. { merge: true } creates the document if needed
+// and only touches the nickname field.
+export function setNickname(uid, nickname) {
+  return setDoc(memberDoc(uid), { nickname: nickname }, { merge: true })
 }
 
 // ---------- Lists ----------
@@ -128,7 +155,7 @@ export async function deleteList(listId) {
 
 // Add one or more items at once (the "milk, eggs, beans" case).
 // "+ index" keeps them in the order typed, even within the same millisecond.
-// UPDATED (12/14): addedBy = the first name of the person adding them.
+// addedBy = the name of the person adding them.
 export function addItems(listId, texts, addedBy) {
   const batch = writeBatch(db)
   const now = Date.now()
@@ -145,8 +172,12 @@ export function addItems(listId, texts, addedBy) {
 }
 
 // Tick or untick an item.
-export function setItemDone(listId, itemId, done) {
-  return updateDoc(doc(itemsRef(listId), itemId), { done: done })
+// UPDATED (12/14b): ticking saves who did it (doneBy); unticking clears it (null).
+export function setItemDone(listId, itemId, done, doneBy) {
+  return updateDoc(doc(itemsRef(listId), itemId), {
+    done: done,
+    doneBy: done ? doneBy : null,
+  })
 }
 
 // Change an item's text.
