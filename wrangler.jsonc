@@ -1,21 +1,22 @@
 // File:    wrangler.jsonc
 // Author:  Raghav Anand
 // Created: 2026-12-08
-// Purpose: Tells Cloudflare how to publish Family Checklist as a Worker.
-//          There is no server code: the Worker only serves the files
-//          that `npm run build` puts in the dist folder.
-// (.jsonc = JSON that allows comments, like these lines.)
+// Updated: 2026-12-15 (added a Worker that passes /__/ sign-in requests to Firebase)
+// Purpose: Tells Cloudflare how to deploy Family Checklist.
 {
-  // Project name. It becomes part of the web address:
-  // family-checklist.<your-subdomain>.workers.dev
+  // The app's name on Cloudflare (part of the workers.dev address).
   "name": "family-checklist",
 
-  // Which version of Cloudflare's runtime rules to follow.
-  // Any recent past date works; this one just locks behavior in place.
+  // NEW (12/15): the Worker code that runs for requests that aren't files in dist.
+  "main": "worker/index.js",
+
+  // Which version of Cloudflare's runtime rules to use.
   "compatibility_date": "2026-11-01",
 
-  // Static files to serve: the built app.
   "assets": {
-    "directory": "./dist"
+    // The built app (made by "npm run build").
+    "directory": "./dist",
+    // NEW (12/15): lets the Worker hand requests back to the built app as env.ASSETS.
+    "binding": "ASSETS"
   }
 }
