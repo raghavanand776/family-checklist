@@ -2,7 +2,7 @@
  * File: src/firebase.js
  * Author: Raghav Anand
  * Created: 2026-12-09
- * Updated: 2026-12-10 (Week 2 Day 3: Firestore offline cache)
+ * Updated: 2026-12-15 (always show Google's account picker at sign-in)
  * Purpose: Connects Family Checklist to Firebase.
  *          Sets up Google sign-in (Auth) and the database (Firestore)
  *          once, so any other file can import them.
@@ -31,28 +31,3 @@ const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
-}
-
-// Safety check: if a value is missing, print a clear message
-// in the browser console instead of a confusing error later.
-if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
-  console.error('Firebase config missing. Check .env.local (values must start with VITE_).')
-}
-
-// Start Firebase with our config. This happens once when the app loads.
-const app = initializeApp(firebaseConfig)
-
-// Export the services so other files can import them:
-// auth     → who is signed in, sign in, sign out
-// provider → the "Google" sign-in option
-// db       → the Firestore database, with an offline copy on this device
-export const auth = getAuth(app)
-export const provider = new GoogleAuthProvider()
-export const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager(),
-  }),
-})
