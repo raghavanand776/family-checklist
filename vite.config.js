@@ -2,6 +2,7 @@
  * File:    vite.config.js
  * Author:  Raghav Anand
  * Created: 2026-12-07 (Vite starter); updated 2026-12-07 for Day 5
+ * Updated: 2026-12-15 (offline cache leaves /__/ sign-in pages alone)
  * Purpose: Vite build settings for Family Checklist.
  *          Day 5: adds vite-plugin-pwa, which generates
  *            1) the web app manifest (name, icons, colors), and
@@ -19,7 +20,7 @@ export default defineConfig({
     // React support (from the Vite starter).
     react(),
 
-    // NEW: PWA support.
+    // PWA support.
     VitePWA({
       // When you publish a new version, phones pick it up automatically
       // the next time the app is opened (no "update" button needed).
@@ -47,6 +48,15 @@ export default defineConfig({
             purpose: 'maskable',           // Android may crop this one into a circle
           },
         ],
+      },
+
+      // NEW (12/15): settings for the service worker (made by a tool called Workbox).
+      workbox: {
+        // Addresses starting with /__/ are Firebase's sign-in helper pages, which
+        // our Cloudflare Worker passes through to Firebase. The offline cache must
+        // NOT answer those with the app, or sign-in breaks. This list says "skip these".
+        // /^\/__\// is a pattern that means "starts with /__/".
+        navigateFallbackDenylist: [/^\/__\//],
       },
     }),
   ],
