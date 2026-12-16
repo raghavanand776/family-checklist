@@ -2,7 +2,7 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-14 (sign-in bar; added by / ticked by; per-account nicknames)
+ * Updated: 2026-12-15 (email shown under your name in the sign-in bar)
  * Purpose: Family Checklist. Several lists (Groceries, Packing...).
  *          Each list: add, tick, edit, delete items; clear ticked.
  *          Lists: create, switch, rename, delete.
@@ -439,6 +439,8 @@ function App() {
                 </button>
               )}{' '}
               · Family lists, synced
+              {/* NEW (12/15): which Google account this is, on its own line under the name. */}
+              {user.email && <span className="auth-email">{user.email}</span>}
             </p>
             <button className="auth-button" onClick={handleSignOut}>
               Sign out
