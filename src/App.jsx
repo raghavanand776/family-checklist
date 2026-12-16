@@ -2,7 +2,7 @@
  * File:    src/App.jsx
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-15 (email in bar; popup can't open twice; sign in required to see lists)
+ * Updated: 2026-12-15 (email in bar; popup fix; sign-in required; Recent activity with Undo)
  * Purpose: Family Checklist. Several lists (Groceries, Packing...).
  *          Each list: add, tick, edit, delete items; clear ticked.
  *          Lists: create, switch, rename, delete.
@@ -11,6 +11,7 @@
  *          Signed out: a sign-in screen only (device lists are kept but hidden).
  *          First sign-in on a device: copies device lists up if the family has none.
  *          Each account can set a nickname, shown on items it adds or ticks.
+ *          Recent activity: who added, ticked, deleted what, with Undo for deletes.
  */
 
 import { useState, useEffect } from 'react'
@@ -19,7 +20,7 @@ import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 // Our own setup from src/firebase.js.
 import { auth, provider } from './firebase'
 // Every Firestore read/write lives in src/cloud.js.
-// "* as cloud" means we call them as cloud.addItems(...), cloud.deleteItem(...), etc.
+// "* as cloud" means we call them as cloud.addItems(...), cloud.removeItems(...), etc.
 import * as cloud from './cloud'
 import './App.css'
 
@@ -29,7 +30,7 @@ const STORAGE_KEY = 'family-checklist.lists'
 const OLD_KEY = 'family-checklist.items'
 // Set once this device has done its first-sign-in check, so it never uploads twice.
 const UPLOADED_KEY = 'family-checklist.uploaded'
-// NEW (12/14b): longest nickname allowed, so it fits in the bar and under items.
+// Longest nickname allowed, so it fits in the bar and under items.
 const NICKNAME_MAX = 20
 
 // Helper: build a new list.
@@ -72,13 +73,54 @@ function firstNameOf(user) {
   return fromEmail || 'Someone'
 }
 
-// NEW (12/14b): the small grey line under an item, e.g. "added by Raghav · ticked by Kavya".
+// The small grey line under an item, e.g. "added by Raghav · ticked by Kavya".
 // Returns '' when there's nothing to show.
 function itemMeta(item) {
   const parts = []
   if (item.addedBy) parts.push(`added by ${item.addedBy}`)
   if (item.done && item.doneBy) parts.push(`ticked by ${item.doneBy}`)
   return parts.join(' · ')
+}
+
+// NEW (12/15d): item names in quotes for the log: ["eggs", "butter"] → '"eggs", "butter"'.
+function quoted(texts) {
+  return texts.map((text) => `"${text}"`).join(', ')
+}
+
+// NEW (12/15d): turn a log entry into a sentence, e.g. 'Dad deleted "milk" from Costco run'.
+// "switch" picks the sentence pattern that matches the entry's action.
+function describeEntry(entry) {
+  const { by, action, text, listName } = entry
+  switch (action) {
+    case 'added':
+      return `${by} added ${text} to ${listName}`
+    case 'ticked':
+      return `${by} ticked ${text} in ${listName}`
+    case 'unticked':
+      return `${by} unticked ${text} in ${listName}`
+    case 'deleted':
+      return `${by} deleted ${text} from ${listName}`
+    case 'cleared':
+      return `${by} cleared ${text} from ${listName}`
+    case 'created-list':
+      return `${by} created the list ${text}`
+    case 'renamed-list':
+      return `${by} renamed ${listName} to ${text}`
+    case 'deleted-list':
+      return `${by} deleted the list ${text}`
+    default:
+      return `${by} ${action} ${text}`
+  }
+}
+
+// NEW (12/15d): "8:15 PM" for today, "Dec 14, 8:15 PM" for earlier days.
+function formatTime(at) {
+  const when = new Date(at)
+  const today = new Date()
+  const sameDay = when.toDateString() === today.toDateString()
+  return sameDay
+    ? when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : when.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 function App() {
@@ -100,7 +142,7 @@ function App() {
   const [user, setUser] = useState(null)
   const [authReady, setAuthReady] = useState(false)
   const [authError, setAuthError] = useState('')
-  // NEW (12/15b): true while the Google popup is open, so it can't be opened twice.
+  // True while the Google popup is open, so it can't be opened twice.
   const [signingIn, setSigningIn] = useState(false)
 
   // The family's lists and the items of the list on screen.
@@ -109,11 +151,14 @@ function App() {
   const [cloudItems, setCloudItems] = useState(null)
   const [syncError, setSyncError] = useState('')
 
-  // NEW (12/14b): my nickname from Firestore (null = none set),
+  // My nickname from Firestore (null = none set),
   // whether the nickname box is open, and the text in it.
   const [nickname, setNicknameState] = useState(null)
   const [editingNickname, setEditingNickname] = useState(false)
   const [nicknameText, setNicknameText] = useState('')
+
+  // NEW (12/15d): the family's recent activity, newest first.
+  const [activity, setActivity] = useState([])
 
   // Which lists to show. Signed in → cloud lists; signed out → device lists.
   const viewLists = user ? (cloudLists ?? []) : lists
@@ -124,7 +169,7 @@ function App() {
   // Small values the effects below depend on.
   const uid = user ? user.uid : null
   const activeCloudId = user && activeList ? activeList.id : null
-  // UPDATED (12/14b): the name shown for me. Nickname if set, else my Google first name.
+  // The name shown for me. Nickname if set, else my Google first name.
   const myName = nickname || firstNameOf(user)
 
   // Save device lists whenever they change; remove old single-list data once migrated.
@@ -158,7 +203,7 @@ function App() {
     return stop
   }, [uid])
 
-  // NEW (12/14b): while signed in, watch my nickname live (same on all my devices).
+  // While signed in, watch my nickname live (same on all my devices).
   useEffect(() => {
     if (!uid) {
       setNicknameState(null)
@@ -167,6 +212,16 @@ function App() {
     const stop = cloud.watchNickname(uid, setNicknameState, (error) =>
       setSyncError(friendlyError(error))
     )
+    return stop
+  }, [uid])
+
+  // NEW (12/15d): while signed in, watch the family's recent activity live.
+  useEffect(() => {
+    if (!uid) {
+      setActivity([])
+      return
+    }
+    const stop = cloud.watchActivity(setActivity, (error) => setSyncError(friendlyError(error)))
     return stop
   }, [uid])
 
@@ -201,6 +256,12 @@ function App() {
     promise.catch((error) => setSyncError(friendlyError(error)))
   }
 
+  // NEW (12/15d): build a log entry for the list on screen.
+  // logFor('deleted', '"milk"') → { by: 'Dad', action: 'deleted', text: '"milk"', listName: 'Costco run' }
+  function logFor(action, text) {
+    return { by: myName, action: action, text: text, listName: activeList.name }
+  }
+
   // Replace the items of the device list on screen; leave other lists alone.
   function updateItems(newItems) {
     setLists(
@@ -212,7 +273,7 @@ function App() {
 
   // ---------- Sign in ----------
 
-  // UPDATED (12/15b): one popup at a time.
+  // One popup at a time.
   //   - if a popup is already open, a second click does nothing
   //   - closing the popup, or a cancelled duplicate popup, isn't shown as an error
   //   - "finally" turns the button back on whether sign-in worked or not
@@ -243,13 +304,13 @@ function App() {
 
   // ---------- Nickname ----------
 
-  // NEW (12/14b): open the nickname box with the current name filled in.
+  // Open the nickname box with the current name filled in.
   function startNickname() {
     setNicknameText(nickname ?? '')
     setEditingNickname(true)
   }
 
-  // NEW (12/14b): save on Enter or tapping elsewhere.
+  // Save on Enter or tapping elsewhere.
   // An empty box clears the nickname, so your Google first name shows again.
   function saveNickname() {
     const text = nicknameText.trim().slice(0, NICKNAME_MAX)
@@ -260,8 +321,9 @@ function App() {
   }
 
   // ---------- Items ----------
-  // Each action checks "user". Signed in → cloud; signed out → device.
+  // Each action checks "user". Signed in → cloud (and logged); signed out → device.
 
+  // UPDATED (12/15d): also logs 'Dad added "eggs", "butter" to fred meyer'.
   function handleAdd(event) {
     event.preventDefault()
     const parts = newText
@@ -270,8 +332,7 @@ function App() {
       .filter((part) => part !== '')
     if (parts.length === 0) return
     if (user) {
-      // Pass my name (nickname or first name) so everyone sees who added it.
-      run(cloud.addItems(activeList.id, parts, myName))
+      run(cloud.addItems(activeList.id, parts, myName, logFor('added', quoted(parts))))
     } else {
       const newItems = parts.map((text) => ({
         id: crypto.randomUUID(),
@@ -284,10 +345,19 @@ function App() {
   }
 
   // Takes the whole item, because the cloud needs to know its current "done".
-  // UPDATED (12/14b): ticking also saves who ticked it.
+  // UPDATED (12/15d): also logs "ticked" or "unticked".
   function toggleItem(item) {
     if (user) {
-      run(cloud.setItemDone(activeList.id, item.id, !item.done, myName))
+      const action = item.done ? 'unticked' : 'ticked'
+      run(
+        cloud.setItemDone(
+          activeList.id,
+          item.id,
+          !item.done,
+          myName,
+          logFor(action, quoted([item.text]))
+        )
+      )
     } else {
       updateItems(
         items.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i))
@@ -295,18 +365,22 @@ function App() {
     }
   }
 
-  function deleteItem(id) {
+  // UPDATED (12/15d): takes the whole item (not just its ID), and uses removeItems,
+  // which logs the delete and keeps a copy for Undo.
+  function deleteItem(item) {
     if (user) {
-      run(cloud.deleteItem(activeList.id, id))
+      run(cloud.removeItems(activeList.id, [item], logFor('deleted', quoted([item.text]))))
     } else {
-      updateItems(items.filter((item) => item.id !== id))
+      updateItems(items.filter((i) => i.id !== item.id))
     }
   }
 
+  // UPDATED (12/15d): passes the ticked items themselves, so Undo can restore them all.
   function clearTicked() {
     if (user) {
-      const tickedIds = items.filter((item) => item.done).map((item) => item.id)
-      run(cloud.deleteItems(activeList.id, tickedIds))
+      const ticked = items.filter((item) => item.done)
+      const label = `${ticked.length} ticked item${ticked.length === 1 ? '' : 's'}`
+      run(cloud.removeItems(activeList.id, ticked, logFor('cleared', label)))
     } else {
       updateItems(items.filter((item) => !item.done))
     }
@@ -333,6 +407,17 @@ function App() {
     setEditingId(null)
   }
 
+  // NEW (12/15d): put deleted items back.
+  // If their list was deleted meanwhile, there's nowhere to put them, so we say so.
+  function handleUndo(entry) {
+    const listStillThere = (cloudLists ?? []).some((list) => list.id === entry.undo.listId)
+    if (!listStillThere) {
+      setSyncError(`Can't undo: the list ${entry.listName} was deleted.`)
+      return
+    }
+    run(cloud.undoDelete(entry, myName))
+  }
+
   // ---------- Lists ----------
 
   function switchList(id) {
@@ -341,13 +426,15 @@ function App() {
     setRenamingList(false)
   }
 
+  // UPDATED (12/15d): also logs "created the list".
   function handleAddList(event) {
     event.preventDefault()
     const name = newListName.trim()
     if (name === '') return
     if (user) {
       // The new ID is made on the device, so we can switch to it right away.
-      const { id, saved } = cloud.addList(name)
+      const log = { by: myName, action: 'created-list', text: quoted([name]), listName: name }
+      const { id, saved } = cloud.addList(name, log)
       run(saved)
       setActiveId(id)
     } else {
@@ -359,13 +446,14 @@ function App() {
     setShowNewList(false)
   }
 
+  // UPDATED (12/15d): also logs "deleted the list".
   function deleteActiveList() {
     if (viewLists.length <= 1) return
     const ok = window.confirm(`Delete "${activeList.name}" and all its items?`)
     if (!ok) return
     const rest = viewLists.filter((list) => list.id !== activeList.id)
     if (user) {
-      run(cloud.deleteList(activeList.id))
+      run(cloud.deleteList(activeList.id, logFor('deleted-list', quoted([activeList.name]))))
     } else {
       setLists(rest)
     }
@@ -378,11 +466,12 @@ function App() {
     setRenamingList(true)
   }
 
+  // UPDATED (12/15d): only saves (and logs) if the name actually changed.
   function saveRenameList() {
     const name = renameText.trim()
-    if (name !== '') {
+    if (name !== '' && name !== activeList.name) {
       if (user) {
-        run(cloud.renameList(activeList.id, name))
+        run(cloud.renameList(activeList.id, name, logFor('renamed-list', quoted([name]))))
       } else {
         setLists(
           lists.map((list) =>
@@ -415,8 +504,7 @@ function App() {
     <main className="app">
       <h1>Family Checklist</h1>
 
-      {/* Sign-in bar: status on the left, button on the right.
-          NEW (12/14b): tap your name to set a nickname. */}
+      {/* Sign-in bar: status on the left, button on the right. Tap your name for a nickname. */}
       <div className="auth-bar">
         {!authReady ? (
           <p className="auth-status">Checking sign-in…</p>
@@ -450,7 +538,7 @@ function App() {
                 </button>
               )}{' '}
               · Family lists, synced
-              {/* NEW (12/15): which Google account this is, on its own line under the name. */}
+              {/* Which Google account this is, on its own line under the name. */}
               {user.email && <span className="auth-email">{user.email}</span>}
             </p>
             <button className="auth-button" onClick={handleSignOut}>
@@ -459,9 +547,9 @@ function App() {
           </>
         ) : (
           <>
-            {/* NEW (12/15c): signed out = a sign-in screen, not device lists. */}
+            {/* Signed out = a sign-in screen, not device lists. */}
             <p className="auth-status">Sign in to see your family's lists</p>
-            {/* NEW (12/15b): disabled while the popup is open, and says so. */}
+            {/* Disabled while the popup is open, and says so. */}
             <button
               className="auth-button primary"
               onClick={handleSignIn}
@@ -475,7 +563,7 @@ function App() {
         {syncError && <p className="auth-message">{syncError}</p>}
       </div>
 
-      {/* NEW (12/15c): everything below only shows when signed in.
+      {/* Everything below only shows when signed in.
           <> ... </> is a "fragment": it groups these parts without adding a box on screen. */}
       {user && (
         <>
@@ -587,14 +675,15 @@ function App() {
                       {item.text}
                     </span>
                   )}
-                  {/* UPDATED (12/14b): "added by Raghav · ticked by Kavya" (cloud items only). */}
+                  {/* "added by Raghav · ticked by Kavya" */}
                   {itemMeta(item) && (
                     <span className="added-by">{itemMeta(item)}</span>
                   )}
                 </div>
+                {/* UPDATED (12/15d): passes the whole item, not just its ID. */}
                 <button
                   className="delete"
-                  onClick={() => deleteItem(item.id)}
+                  onClick={() => deleteItem(item)}
                   aria-label={`Delete ${item.text}`}
                 >
                   ✕
@@ -620,6 +709,34 @@ function App() {
               )}
             </div>
           )}
+
+          {/* NEW (12/15d): Recent activity. <details> opens and closes on tap by itself. */}
+          <details className="activity">
+            <summary>Recent activity</summary>
+            {activity.length === 0 ? (
+              <p className="summary">Nothing yet.</p>
+            ) : (
+              <ul className="activity-list">
+                {activity.map((entry) => (
+                  <li key={entry.id} className="activity-entry">
+                    <span className="activity-text">
+                      {describeEntry(entry)}
+                      {entry.undoneBy && (
+                        <span className="activity-undone"> · undone by {entry.undoneBy}</span>
+                      )}
+                    </span>
+                    <span className="activity-time">{formatTime(entry.at)}</span>
+                    {/* Undo only for deletes that haven't been undone yet. */}
+                    {entry.undo && !entry.undoneBy && (
+                      <button className="undo-button" onClick={() => handleUndo(entry)}>
+                        Undo
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
         </>
       )}
     </main>

@@ -2,7 +2,7 @@
  * File:    src/App.css
  * Author:  Raghav Anand
  * Created: 2026-12-07
- * Updated: 2026-12-15 (email shown under your name in the sign-in bar)
+ * Updated: 2026-12-15 (email in the sign-in bar; Recent activity section)
  * Purpose: Styles for the checklist screen.
  *          Mobile-first: sized for a phone, centered on a laptop.
  *          Colors use transparency so they work in light AND dark mode.
@@ -34,14 +34,14 @@
   border-radius: 10px;
 }
 
-/* "Signed in as Raghav · Family lists, synced" / "Lists on this device only". */
+/* "Signed in as Raghav · Family lists, synced" / "Sign in to see your family's lists". */
 .auth-status {
   margin: 0;
   font-size: 0.9rem;
   opacity: 0.75;
 }
 
-/* NEW (12/15): the signed-in email, on its own small line under your name.
+/* The signed-in email, on its own small line under your name.
    display: block puts it on a new line; overflow-wrap lets a long
    address wrap on a narrow phone instead of running off the edge. */
 .auth-email {
@@ -51,7 +51,7 @@
   overflow-wrap: anywhere;
 }
 
-/* NEW (12/14b): your name in the bar is a button you tap to set a nickname.
+/* Your name in the bar is a button you tap to set a nickname.
    It looks like text with a dotted underline, so it reads as "tap to edit". */
 .name-button {
   padding: 0;
@@ -64,7 +64,7 @@
   cursor: pointer;
 }
 
-/* NEW (12/14b): the nickname box that replaces your name while editing.
+/* The nickname box that replaces your name while editing.
    16px font stops iPhone from zooming in when you tap it. */
 .nickname-input {
   width: 140px;
@@ -280,4 +280,66 @@
 .delete-list {
   color: #e5484d;
   border-color: rgba(229, 72, 77, 0.5);
+}
+
+/* NEW (12/15b): "Recent activity" section at the bottom.
+   It's a <details> element, so the browser opens and closes it on tap by itself. */
+.activity {
+  margin-top: 28px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+/* NEW (12/15b): the "Recent activity" heading you tap to open or close. */
+.activity summary {
+  font-size: 0.95rem;
+  opacity: 0.8;
+  cursor: pointer;
+}
+
+/* NEW (12/15b): the list of entries, without bullets. */
+.activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+/* NEW (12/15b): one line: what happened, when, and an Undo button if possible. */
+.activity-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  font-size: 0.85rem;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.15);
+}
+
+/* NEW (12/15b): the sentence takes the spare room and wraps if long. */
+.activity-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* NEW (12/15b): the time, e.g. "8:15 PM" or "Dec 14, 8:15 PM". */
+.activity-time {
+  opacity: 0.55;
+  white-space: nowrap;
+}
+
+/* NEW (12/15b): "· undone by Dad", faded and italic, after a delete was put back. */
+.activity-undone {
+  opacity: 0.55;
+  font-style: italic;
+}
+
+/* NEW (12/15b): small purple outlined Undo pill. */
+.undo-button {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  color: #646cff;
+  background: transparent;
+  border: 1px solid #646cff;
+  border-radius: 999px;
+  cursor: pointer;
 }
